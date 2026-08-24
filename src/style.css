@@ -10,8 +10,8 @@
   --ok: #2f5d45;
   --danger: #9b2c1a;
   --shadow: 0 18px 50px rgba(31, 26, 20, 0.08);
-  --font: "Outfit", system-ui, sans-serif;
-  --serif: "Newsreader", "Iowan Old Style", Georgia, serif;
+  --font: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --radius: 999px;
 }
 
