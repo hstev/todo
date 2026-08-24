@@ -34,6 +34,7 @@ import {
 } from './format.js';
 import { icons } from './icons.js';
 import { applyLocale, localeChoices, t } from './i18n/index.js';
+import { buildPdf } from './pdf.js';
 
 const app = document.getElementById('app');
 
@@ -245,9 +246,14 @@ function renderData() {
           <p class="date">${escapeHtml(t('data.kicker'))}</p>
           <h1>${escapeHtml(t('data.title'))}</h1>
         </div>
-        <button class="text-btn" type="button" data-action="export">
-          ${icons.download} ${escapeHtml(t('data.export'))}
-        </button>
+        <div class="export-actions">
+          <button class="icon-btn" type="button" data-action="export" title="${escapeHtml(t('data.export'))}" aria-label="${escapeHtml(t('data.export'))}">
+            ${icons.json}
+          </button>
+          <button class="icon-btn" type="button" data-action="export-pdf" title="${escapeHtml(t('data.exportPdf'))}" aria-label="${escapeHtml(t('data.exportPdf'))}">
+            ${icons.pdf}
+          </button>
+        </div>
       </header>
       ${nav('data')}
       <dl class="stats">
@@ -512,6 +518,66 @@ function downloadExport() {
   URL.revokeObjectURL(url);
 }
 
+function downloadPdf() {
+  const { settings } = getState();
+  const days = allHistory();
+  const allTasks = days.flatMap((day) => day.tasks);
+  const doneCount = allTasks.filter((task) => task.completed && !task.deletedAt).length;
+  const tracked = allTasks.reduce((sum, task) => sum + elapsedMs(task), 0);
+  const name = settings.name.trim();
+  const items = [
+    { text: t('data.reportTitle'), style: 'h1' },
+    { text: name ? `TODO · ${name}` : 'TODO', style: 'meta' },
+    { text: t('data.reportGenerated', { date: formatLongDate() }), style: 'meta' },
+    {
+      text: `${t('data.statTasks')}: ${allTasks.length}    ${t('data.statDone')}: ${doneCount}    ${t('data.statTime')}: ${formatDuration(tracked)}    ${t('data.statDays')}: ${days.filter((day) => day.tasks.length).length}`,
+      style: 'body',
+      gap: 8,
+    },
+  ];
+
+  const populated = days.filter((day) => day.tasks.length);
+  if (!populated.length) {
+    items.push({ text: t('data.empty'), style: 'body', gap: 12 });
+  }
+
+  for (const day of populated) {
+    items.push({
+      text: day.isToday ? t('data.today') : formatArchiveDate(day.date),
+      style: 'h2',
+      gap: 14,
+    });
+    for (const task of day.tasks.slice().sort((a, b) => a.createdAt - b.createdAt)) {
+      const spent = elapsedMs(task) >= 1000 ? ` · ${formatDuration(elapsedMs(task))}` : '';
+      items.push({
+        text: `[${t(`status.${taskStatus(task)}`)}] ${task.title}`,
+        style: 'body',
+        gap: 6,
+      });
+      items.push({
+        text: `${formatClock(task.createdAt)}${spent}`,
+        style: 'meta',
+        indent: 12,
+      });
+      const comments = task.comments ?? [];
+      if (!comments.length) continue;
+      items.push({ text: t('data.reportComments'), style: 'meta', indent: 12 });
+      for (const comment of comments) {
+        items.push({ text: `- ${comment.text}`, style: 'meta', indent: 22 });
+      }
+    }
+  }
+
+  const blob = new Blob([buildPdf(items)], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const stamp = new Date().toISOString().slice(0, 10);
+  link.href = url;
+  link.download = `${t('data.exportSlug')}-${stamp}.pdf`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 function onClick(event) {
   const actionEl = event.target.closest('[data-action]');
   if (!actionEl) return;
@@ -540,6 +606,8 @@ function onClick(event) {
     go('/');
   } else if (action === 'export') {
     downloadExport();
+  } else if (action === 'export-pdf') {
+    downloadPdf();
   } else if (action === 'reset-tasks') {
     resetTasks();
     actionEl.textContent = t('settings.resetDone');

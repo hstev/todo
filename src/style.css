@@ -503,8 +503,21 @@ fieldset.field {
   height: 1.05rem;
 }
 
-.text-btn:hover {
-  color: var(--ink);
+.export-actions {
+  display: flex;
+  gap: 0.15rem;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.export-actions .icon-btn {
+  width: 2.1rem;
+  height: 2.1rem;
+}
+
+.export-actions .icon-btn svg {
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 .focus {
