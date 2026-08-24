@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'hoy-todo:v1';
+const STORAGE_KEY = 'hstev-todo:v1';
 
 function todayKey(date = new Date()) {
   const y = date.getFullYear();
@@ -36,6 +36,7 @@ function defaultState() {
       name: '',
       dailyReset: true,
       theme: 'system',
+      locale: 'system',
     },
     lastResetDate: todayKey(),
     tasks: [],
@@ -345,10 +346,10 @@ export function exportPayload() {
 }
 
 export function taskStatus(task) {
-  if (task.deletedAt) return 'eliminada';
-  if (task.timerStartedAt) return 'en curso';
-  if (task.completed) return 'hecha';
-  return 'pendiente';
+  if (task.deletedAt) return 'deleted';
+  if (task.timerStartedAt) return 'running';
+  if (task.completed) return 'done';
+  return 'pending';
 }
 
 export { todayKey };

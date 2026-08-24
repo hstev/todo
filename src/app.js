@@ -33,6 +33,7 @@ import {
   relativeTime,
 } from './format.js';
 import { icons } from './icons.js';
+import { applyLocale, localeChoices, t } from './i18n/index.js';
 
 const app = document.getElementById('app');
 
@@ -71,20 +72,20 @@ function applyTheme(theme) {
 function nav(active) {
   const deletedCount = deletedTasks().length;
   const items = [
-    ['/', 'Hoy', active === 'home'],
-    ['/eliminados', 'Eliminados', active === 'deleted', deletedCount],
-    ['/datos', 'Datos', active === 'data'],
-    ['/ajustes', 'Ajustes', active === 'settings'],
+    ['/', t('nav.today'), active === 'home'],
+    ['/eliminados', t('nav.deleted'), active === 'deleted', deletedCount],
+    ['/datos', t('nav.data'), active === 'data'],
+    ['/ajustes', t('nav.settings'), active === 'settings'],
   ];
   return `
-    <nav class="nav" aria-label="Secciones">
+    <nav class="nav" aria-label="${escapeHtml(t('nav.aria'))}">
       ${items
         .map(
           ([href, label, isActive, count]) => `
             <a href="#${href}" class="${isActive ? 'is-active' : ''}" ${
               isActive ? 'aria-current="page"' : ''
             }>
-              ${label}${count ? `<span class="badge">${count}</span>` : ''}
+              ${escapeHtml(label)}${count ? `<span class="badge">${count}</span>` : ''}
             </a>`,
         )
         .join('')}
@@ -92,11 +93,20 @@ function nav(active) {
   `;
 }
 
+function pageTitle() {
+  const name = getState().settings.name.trim();
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const date = `${y}/${m}/${d}`;
+  document.title = name ? `TODO ${date} - ${name}` : `TODO ${date}`;
+}
+
 function header() {
   const { settings } = getState();
   const name = settings.name.trim();
   const title = name ? `${greeting()}, ${name}` : greeting();
-  document.title = name || 'Hoy';
   return `
     <header class="masthead">
       <p class="date">${escapeHtml(formatLongDate())}</p>
@@ -120,7 +130,7 @@ function taskRow(task, now) {
   return `
     <li class="row ${task.completed ? 'is-done' : ''}" data-id="${task.id}">
       <button class="check" type="button" data-action="toggle" aria-label="${
-        task.completed ? 'Marcar como pendiente' : 'Marcar como hecha'
+        task.completed ? escapeHtml(t('task.markOpen')) : escapeHtml(t('task.markDone'))
       }">
         ${task.completed ? icons.check : ''}
       </button>
@@ -128,7 +138,7 @@ function taskRow(task, now) {
         class="title"
         data-role="title"
         value="${escapeHtml(task.title)}"
-        aria-label="Título de la tarea"
+        aria-label="${escapeHtml(t('task.titleAria'))}"
         autocomplete="off"
       />
       <div class="meta">${taskMeta(task, now)}</div>
@@ -136,11 +146,11 @@ function taskRow(task, now) {
         ${
           task.completed
             ? ''
-            : `<button class="icon-btn" type="button" data-action="play" aria-label="Iniciar medición">
+            : `<button class="icon-btn" type="button" data-action="play" aria-label="${escapeHtml(t('task.play'))}">
                 ${icons.play}
               </button>`
         }
-        <button class="icon-btn danger" type="button" data-action="delete" aria-label="Eliminar">
+        <button class="icon-btn danger" type="button" data-action="delete" aria-label="${escapeHtml(t('task.delete'))}">
           ${icons.trash}
         </button>
       </div>
@@ -157,7 +167,7 @@ function renderHome() {
     <div class="shell">
       ${header()}
       ${nav('home')}
-      <ul class="list" aria-label="Tareas de hoy">
+      <ul class="list" aria-label="${escapeHtml(t('home.listAria'))}">
         ${open.map((task) => taskRow(task, now)).join('')}
         ${done.map((task) => taskRow(task, now)).join('')}
         <li class="row composer">
@@ -165,8 +175,8 @@ function renderHome() {
           <input
             id="composer"
             class="title"
-            placeholder="Nueva tarea"
-            aria-label="Nueva tarea"
+            placeholder="${escapeHtml(t('home.newTask'))}"
+            aria-label="${escapeHtml(t('home.newTask'))}"
             autocomplete="off"
             enterkeyhint="done"
           />
@@ -182,13 +192,13 @@ function renderDeleted() {
   return `
     <div class="shell">
       <header class="masthead">
-        <p class="date">Se pueden restaurar</p>
-        <h1>Eliminados</h1>
+        <p class="date">${escapeHtml(t('deleted.kicker'))}</p>
+        <h1>${escapeHtml(t('deleted.title'))}</h1>
       </header>
       ${nav('deleted')}
       ${
         tasks.length === 0
-          ? `<p class="empty">Nada en la papelera.</p>`
+          ? `<p class="empty">${escapeHtml(t('deleted.empty'))}</p>`
           : `<ul class="list">
               ${tasks
                 .map(
@@ -197,10 +207,10 @@ function renderDeleted() {
                       <span class="check ghost" aria-hidden="true"></span>
                       <p class="title static">${escapeHtml(task.title)}</p>
                       <div class="meta">
-                        <span data-relative="${task.deletedAt}" data-relative-prefix="eliminada ">eliminada ${relativeTime(task.deletedAt, now)}</span>
+                        <span data-relative="${task.deletedAt}" data-relative-kind="deleted">${escapeHtml(t('deleted.prefix'))}${relativeTime(task.deletedAt, now)}</span>
                       </div>
                       <div class="actions always">
-                        <button class="icon-btn" type="button" data-action="restore" aria-label="Restaurar">
+                        <button class="icon-btn" type="button" data-action="restore" aria-label="${escapeHtml(t('deleted.restore'))}">
                           ${icons.restore}
                         </button>
                       </div>
@@ -232,19 +242,19 @@ function renderData() {
     <div class="shell">
       <header class="masthead cluster">
         <div>
-          <p class="date">Historial y metadatos</p>
-          <h1>Datos</h1>
+          <p class="date">${escapeHtml(t('data.kicker'))}</p>
+          <h1>${escapeHtml(t('data.title'))}</h1>
         </div>
         <button class="text-btn" type="button" data-action="export">
-          ${icons.download} Exportar JSON
+          ${icons.download} ${escapeHtml(t('data.export'))}
         </button>
       </header>
       ${nav('data')}
       <dl class="stats">
-        <div><dt>Tareas</dt><dd>${allTasks.length}</dd></div>
-        <div><dt>Hechas</dt><dd>${done}</dd></div>
-        <div><dt>Tiempo</dt><dd>${formatDuration(tracked)}</dd></div>
-        <div><dt>Días</dt><dd>${days.filter((d) => d.tasks.length).length}</dd></div>
+        <div><dt>${escapeHtml(t('data.statTasks'))}</dt><dd>${allTasks.length}</dd></div>
+        <div><dt>${escapeHtml(t('data.statDone'))}</dt><dd>${done}</dd></div>
+        <div><dt>${escapeHtml(t('data.statTime'))}</dt><dd>${formatDuration(tracked)}</dd></div>
+        <div><dt>${escapeHtml(t('data.statDays'))}</dt><dd>${days.filter((d) => d.tasks.length).length}</dd></div>
       </dl>
       <div class="journal">
         ${days
@@ -252,7 +262,7 @@ function renderData() {
           .map(
             (day) => `
               <section>
-                <h2>${day.isToday ? 'Hoy' : escapeHtml(formatArchiveDate(day.date))}</h2>
+                <h2>${day.isToday ? escapeHtml(t('data.today')) : escapeHtml(formatArchiveDate(day.date))}</h2>
                 <ul>
                   ${day.tasks
                     .slice()
@@ -261,7 +271,7 @@ function renderData() {
                       const status = taskStatus(task);
                       return `
                         <li>
-                          <span class="pill ${status.replace(' ', '-')}">${status}</span>
+                          <span class="pill ${status}">${escapeHtml(t(`status.${status}`))}</span>
                           <span class="journal-title">${escapeHtml(task.title)}</span>
                           <span class="journal-meta">
                             ${formatClock(task.createdAt)}
@@ -273,7 +283,7 @@ function renderData() {
                 </ul>
               </section>`,
           )
-          .join('') || `<p class="empty">Aún no hay tareas para mostrar.</p>`}
+          .join('') || `<p class="empty">${escapeHtml(t('data.empty'))}</p>`}
       </div>
     </div>
   `;
@@ -282,38 +292,59 @@ function renderData() {
 function renderSettings() {
   const { settings } = getState();
   const name = escapeHtml(settings.name);
+  const locale = settings.locale ?? 'system';
   return `
     <div class="shell">
       <header class="masthead">
-        <p class="date">Preferencias locales</p>
-        <h1>Ajustes</h1>
+        <p class="date">${escapeHtml(t('settings.kicker'))}</p>
+        <h1>${escapeHtml(t('settings.title'))}</h1>
       </header>
       ${nav('settings')}
       <form class="settings" id="settings-form">
         <label class="field">
-          <span>Nombre</span>
-          <input name="name" type="text" maxlength="40" value="${name}" placeholder="Cómo te llamas" autocomplete="nickname" />
-          <small>Si lo escribes, aparece en la pantalla principal.</small>
+          <span>${escapeHtml(t('settings.name'))}</span>
+          <input name="name" type="text" maxlength="40" value="${name}" placeholder="${escapeHtml(t('settings.namePlaceholder'))}" autocomplete="nickname" />
+          <small>${escapeHtml(t('settings.nameHint'))}</small>
         </label>
+        <fieldset class="field">
+          <legend>${escapeHtml(t('settings.language'))}</legend>
+          <div class="segmented compact" role="radiogroup" aria-label="${escapeHtml(t('settings.language'))}">
+            ${localeChoices
+              .map(
+                (choice) => `
+                  <label>
+                    <input type="radio" name="locale" value="${choice.id}" ${
+                      locale === choice.id ? 'checked' : ''
+                    } />
+                    <span>${choice.id === 'system' ? escapeHtml(t(choice.label)) : choice.label}</span>
+                  </label>`,
+              )
+              .join('')}
+          </div>
+        </fieldset>
         <label class="switch">
           <input name="dailyReset" type="checkbox" ${settings.dailyReset ? 'checked' : ''} />
           <span>
-            <strong>Reiniciar a las 00:00</strong>
-            <small>El listado de hoy se archiva al cambiar el día y empiezas en blanco.</small>
+            <strong>${escapeHtml(t('settings.dailyReset'))}</strong>
+            <small>${escapeHtml(t('settings.dailyResetHint'))}</small>
           </span>
         </label>
         <fieldset class="field">
-          <legend>Tema</legend>
-          <div class="segmented" role="radiogroup" aria-label="Tema">
+          <legend>${escapeHtml(t('settings.theme'))}</legend>
+          <div class="segmented" role="radiogroup" aria-label="${escapeHtml(t('settings.theme'))}">
             ${['system', 'light', 'dark']
               .map((value) => {
-                const labels = { system: 'Sistema', light: 'Claro', dark: 'Oscuro' };
+                const labels = {
+                  system: t('settings.themeSystem'),
+                  light: t('settings.themeLight'),
+                  dark: t('settings.themeDark'),
+                };
                 return `
                   <label>
                     <input type="radio" name="theme" value="${value}" ${
                       settings.theme === value ? 'checked' : ''
                     } />
-                    <span>${labels[value]}</span>
+                    <span>${escapeHtml(labels[value])}</span>
                   </label>`;
               })
               .join('')}
@@ -321,11 +352,11 @@ function renderSettings() {
         </fieldset>
       </form>
       <div class="field reset-tasks">
-        <span>Tareas</span>
+        <span>${escapeHtml(t('settings.tasks'))}</span>
         <button class="btn ghost danger" type="button" data-action="reset-tasks">
-          Reiniciar tareas
+          ${escapeHtml(t('settings.reset'))}
         </button>
-        <small>Borra el listado de hoy y lo que haya en Eliminados. El historial de otros días se conserva.</small>
+        <small>${escapeHtml(t('settings.resetHint'))}</small>
       </div>
     </div>
   `;
@@ -334,7 +365,7 @@ function renderSettings() {
 function commentsHtml(task, now = Date.now()) {
   const comments = task.comments ?? [];
   if (!comments.length) {
-    return `<li class="comment-empty">Sin comentarios todavía.</li>`;
+    return `<li class="comment-empty">${escapeHtml(t('focus.commentsEmpty'))}</li>`;
   }
   return comments
     .map(
@@ -342,7 +373,7 @@ function commentsHtml(task, now = Date.now()) {
         <li class="comment" data-comment-id="${comment.id}" data-action="edit-comment">
           <p class="comment-text">${escapeHtml(comment.text)}</p>
           <div class="actions">
-            <button class="icon-btn danger" type="button" data-action="delete-comment" aria-label="Eliminar comentario">
+            <button class="icon-btn danger" type="button" data-action="delete-comment" aria-label="${escapeHtml(t('focus.commentDelete'))}">
               ${icons.trash}
             </button>
           </div>
@@ -362,25 +393,25 @@ function renderFocus(id) {
   return `
     <div class="focus" data-id="${task.id}">
       <button class="text-btn back" type="button" data-action="pause" data-id="${task.id}">
-        ${icons.back} Pausar
+        ${icons.back} ${escapeHtml(t('focus.pause'))}
       </button>
       <div class="focus-stage">
         <p class="focus-time" data-elapsed="${task.id}">${formatDuration(elapsedMs(task, now))}</p>
         <h1>${escapeHtml(task.title)}</h1>
         <div class="focus-actions">
-          <button class="btn ghost" type="button" data-action="pause" data-id="${task.id}">Pausar</button>
-          <button class="btn" type="button" data-action="complete-focus" data-id="${task.id}">Hecha</button>
+          <button class="btn ghost" type="button" data-action="pause" data-id="${task.id}">${escapeHtml(t('focus.pause'))}</button>
+          <button class="btn" type="button" data-action="complete-focus" data-id="${task.id}">${escapeHtml(t('focus.done'))}</button>
         </div>
       </div>
-      <section class="focus-notes" aria-label="Comentarios">
+      <section class="focus-notes" aria-label="${escapeHtml(t('focus.commentsAria'))}">
         <ul id="comment-list" class="focus-notes-list">${commentsHtml(task, now)}</ul>
         <form class="comment-composer" data-action="add-comment">
           <input
             id="comment-input"
             type="text"
             maxlength="280"
-            placeholder="Escribe un comentario"
-            aria-label="Nuevo comentario"
+            placeholder="${escapeHtml(t('focus.commentPlaceholder'))}"
+            aria-label="${escapeHtml(t('focus.commentAria'))}"
             autocomplete="off"
             enterkeyhint="send"
           />
@@ -418,7 +449,7 @@ function beginCommentEdit(row) {
   input.dataset.role = 'comment-edit';
   input.value = textEl.textContent;
   input.maxLength = 280;
-  input.setAttribute('aria-label', 'Editar comentario');
+  input.setAttribute('aria-label', t('focus.commentEdit'));
   textEl.replaceWith(input);
   input.focus();
   input.select();
@@ -448,6 +479,8 @@ function render() {
   const route = parseRoute();
   const { settings } = getState();
   applyTheme(settings.theme);
+  applyLocale(settings.locale);
+  pageTitle();
 
   const running = runningTask();
   if (running && route.name !== 'focus') {
@@ -474,7 +507,7 @@ function downloadExport() {
   const link = document.createElement('a');
   const stamp = new Date().toISOString().slice(0, 10);
   link.href = url;
-  link.download = `hoy-${stamp}.json`;
+  link.download = `${t('data.exportSlug')}-${stamp}.json`;
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -509,7 +542,7 @@ function onClick(event) {
     downloadExport();
   } else if (action === 'reset-tasks') {
     resetTasks();
-    actionEl.textContent = 'Listo';
+    actionEl.textContent = t('settings.resetDone');
     actionEl.disabled = true;
   } else if (action === 'add-comment') {
     event.preventDefault();
@@ -608,17 +641,26 @@ function onSettingsInput(event) {
   const form = event.target.closest('#settings-form');
   if (!form) return;
   const data = new FormData(form);
+  const previousLocale = getState().settings.locale ?? 'system';
+  const nextLocale = String(data.get('locale') ?? 'system');
   updateSettings({
     name: String(data.get('name') ?? ''),
     dailyReset: data.get('dailyReset') === 'on',
     theme: String(data.get('theme') ?? 'system'),
+    locale: nextLocale,
   });
+  pageTitle();
+  if (nextLocale !== previousLocale) {
+    applyLocale(nextLocale);
+    render();
+  }
 }
 
 function tick() {
   const now = Date.now();
   document.querySelectorAll('[data-relative]').forEach((el) => {
-    const prefix = el.dataset.relativePrefix ?? '';
+    const kind = el.dataset.relativeKind;
+    const prefix = kind === 'deleted' ? t('deleted.prefix') : '';
     el.textContent = `${prefix}${relativeTime(Number(el.dataset.relative), now)}`;
   });
   document.querySelectorAll('[data-elapsed]').forEach((el) => {
@@ -642,7 +684,9 @@ function scheduleMidnightReset() {
 }
 
 export function mount() {
-  applyTheme(getState().settings.theme);
+  const { settings } = getState();
+  applyTheme(settings.theme);
+  applyLocale(settings.locale);
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     applyTheme(getState().settings.theme);
   });
@@ -650,6 +694,7 @@ export function mount() {
     const route = parseRoute();
     if (route.name === 'settings') {
       applyTheme(getState().settings.theme);
+      applyLocale(getState().settings.locale);
       return;
     }
     if (route.name === 'focus') {
