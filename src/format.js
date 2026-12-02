@@ -74,3 +74,13 @@ export function greeting(date = new Date()) {
   if (hour < 12) return t('home.greetingMorning');
   return t('home.greetingAfternoon');
 }
+
+/** Compact duration for reports and chat: "1h 20m", "25m", "<1m". */
+export function formatSpent(ms) {
+  const minutes = Math.round(Math.max(0, ms) / 60000);
+  if (minutes < 1) return '<1m';
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (!hours) return `${rest}m`;
+  return rest ? `${hours}h ${rest}m` : `${hours}h`;
+}

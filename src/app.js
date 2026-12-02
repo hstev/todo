@@ -1,13 +1,14 @@
 import {
   addComment,
   addTask,
-  activeTasks,
+  activeTasksByDay,
   completeFromFocus,
   deleteComment,
   deletedTasks,
   elapsedMs,
   exportPayload,
   getState,
+  historyDays,
   maybeResetDay,
   msUntilMidnight,
   pauseTimer,
@@ -18,10 +19,12 @@ import {
   startTimer,
   subscribe,
   taskStatus,
+  todayKey,
   toggleTask,
   updateComment,
   updateSettings,
   resetTasks,
+  yesterdayKey,
 } from './store.js';
 import {
   escapeHtml,
@@ -29,6 +32,7 @@ import {
   formatClock,
   formatDuration,
   formatLongDate,
+  formatSpent,
   greeting,
   relativeTime,
 } from './format.js';
@@ -116,6 +120,14 @@ function header() {
   `;
 }
 
+const openComments = new Set();
+
+function dayLabel(date) {
+  if (date === todayKey()) return t('day.today');
+  if (date === yesterdayKey()) return t('day.yesterday');
+  return formatArchiveDate(date);
+}
+
 function taskMeta(task, now) {
   const spent = elapsedMs(task, now);
   const bits = [
@@ -124,7 +136,32 @@ function taskMeta(task, now) {
   if (spent >= 1000) {
     bits.push(`<span class="tracked" data-elapsed="${task.id}">${formatDuration(spent)}</span>`);
   }
+  const count = task.comments?.length ?? 0;
+  if (count) {
+    const open = openComments.has(task.id);
+    const label = open ? t('task.commentsHide') : t('task.comments', { n: count });
+    bits.push(`
+      <button class="comment-toggle ${open ? 'is-open' : ''}" type="button" data-action="toggle-comments" aria-expanded="${open}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">
+        ${icons.comment}<span>${count}</span>
+      </button>`);
+  }
   return bits.join('<span class="dot" aria-hidden="true">·</span>');
+}
+
+function rowComments(task, now) {
+  if (!openComments.has(task.id) || !task.comments?.length) return '';
+  return `
+    <ul class="row-comments" aria-label="${escapeHtml(t('focus.commentsAria'))}">
+      ${task.comments
+        .map(
+          (comment) => `
+            <li>
+              <p>${escapeHtml(comment.text)}</p>
+              <span class="comment-meta" data-relative="${comment.updatedAt}">${relativeTime(comment.updatedAt, now)}</span>
+            </li>`,
+        )
+        .join('')}
+    </ul>`;
 }
 
 function taskRow(task, now) {
@@ -155,34 +192,58 @@ function taskRow(task, now) {
           ${icons.trash}
         </button>
       </div>
+      ${rowComments(task, now)}
     </li>
   `;
 }
 
+function dayHeading(day, { withCount = true } = {}) {
+  const label = dayLabel(day.date);
+  const named = day.date === todayKey() || day.date === yesterdayKey();
+  const done = day.tasks.filter((task) => task.completed && !task.deletedAt).length;
+  const total = day.tasks.filter((task) => !task.deletedAt).length;
+  return `
+    <h2 class="day-head">
+      <span class="day-name">${escapeHtml(label)}</span>
+      ${named ? `<span class="day-date">${escapeHtml(formatArchiveDate(day.date))}</span>` : ''}
+      ${withCount && total ? `<span class="day-count">${done}/${total}</span>` : ''}
+    </h2>`;
+}
+
 function renderHome() {
-  const tasks = activeTasks();
-  const open = tasks.filter((t) => !t.completed);
-  const done = tasks.filter((t) => t.completed);
+  const days = activeTasksByDay();
+  const grouped = days.length > 1;
   const now = Date.now();
+  const composer = `
+    <li class="row composer">
+      <span class="check ghost" aria-hidden="true"></span>
+      <input
+        id="composer"
+        class="title"
+        placeholder="${escapeHtml(t('home.newTask'))}"
+        aria-label="${escapeHtml(t('home.newTask'))}"
+        autocomplete="off"
+        enterkeyhint="done"
+      />
+    </li>`;
+  const sections = days.map((day) => {
+    const open = day.tasks.filter((task) => !task.completed);
+    const done = day.tasks.filter((task) => task.completed);
+    return `
+      <section class="day">
+        ${grouped ? dayHeading(day) : ''}
+        <ul class="list" aria-label="${escapeHtml(day.isToday ? t('home.listAria') : dayLabel(day.date))}">
+          ${open.map((task) => taskRow(task, now)).join('')}
+          ${done.map((task) => taskRow(task, now)).join('')}
+          ${day.isToday ? composer : ''}
+        </ul>
+      </section>`;
+  });
   return `
     <div class="shell">
       ${header()}
       ${nav('home')}
-      <ul class="list" aria-label="${escapeHtml(t('home.listAria'))}">
-        ${open.map((task) => taskRow(task, now)).join('')}
-        ${done.map((task) => taskRow(task, now)).join('')}
-        <li class="row composer">
-          <span class="check ghost" aria-hidden="true"></span>
-          <input
-            id="composer"
-            class="title"
-            placeholder="${escapeHtml(t('home.newTask'))}"
-            aria-label="${escapeHtml(t('home.newTask'))}"
-            autocomplete="off"
-            enterkeyhint="done"
-          />
-        </li>
-      </ul>
+      <div class="days">${sections.join('')}</div>
     </div>
   `;
 }
@@ -224,18 +285,8 @@ function renderDeleted() {
   `;
 }
 
-function allHistory() {
-  const { archive, lastResetDate } = getState();
-  const today = {
-    date: lastResetDate,
-    tasks: getState().tasks,
-    isToday: true,
-  };
-  return [...archive.map((day) => ({ ...day, isToday: false })), today].reverse();
-}
-
 function renderData() {
-  const days = allHistory();
+  const days = historyDays();
   const allTasks = days.flatMap((day) => day.tasks);
   const done = allTasks.filter((t) => t.completed && !t.deletedAt).length;
   const tracked = allTasks.reduce((sum, t) => sum + elapsedMs(t), 0);
@@ -247,6 +298,9 @@ function renderData() {
           <h1>${escapeHtml(t('data.title'))}</h1>
         </div>
         <div class="export-actions">
+          <button class="icon-btn" type="button" data-action="copy-daily" title="${escapeHtml(t('data.copyDaily'))}" aria-label="${escapeHtml(t('data.copyDaily'))}">
+            ${icons.copy}
+          </button>
           <button class="icon-btn" type="button" data-action="export" title="${escapeHtml(t('data.export'))}" aria-label="${escapeHtml(t('data.export'))}">
             ${icons.json}
           </button>
@@ -268,13 +322,12 @@ function renderData() {
           .map(
             (day) => `
               <section>
-                <h2>${day.isToday ? escapeHtml(t('data.today')) : escapeHtml(formatArchiveDate(day.date))}</h2>
+                ${dayHeading(day)}
                 <ul>
                   ${day.tasks
-                    .slice()
-                    .sort((a, b) => a.createdAt - b.createdAt)
                     .map((task) => {
                       const status = taskStatus(task);
+                      const comments = task.comments ?? [];
                       return `
                         <li>
                           <span class="pill ${status}">${escapeHtml(t(`status.${status}`))}</span>
@@ -283,6 +336,13 @@ function renderData() {
                             ${formatClock(task.createdAt)}
                             ${elapsedMs(task) >= 1000 ? ` · ${formatDuration(elapsedMs(task))}` : ''}
                           </span>
+                          ${
+                            comments.length
+                              ? `<ul class="journal-comments">${comments
+                                  .map((comment) => `<li>${escapeHtml(comment.text)}</li>`)
+                                  .join('')}</ul>`
+                              : ''
+                          }
                         </li>`;
                     })
                     .join('')}
@@ -479,6 +539,11 @@ function restoreFocus() {
       .querySelector(`[data-id="${pendingFocus.task}"] .check`)
       ?.focus({ preventScroll: true });
   }
+  if (pendingFocus?.task && pendingFocus.target === 'comments') {
+    document
+      .querySelector(`[data-id="${pendingFocus.task}"] .comment-toggle`)
+      ?.focus({ preventScroll: true });
+  }
 }
 
 function render() {
@@ -518,52 +583,109 @@ function downloadExport() {
   URL.revokeObjectURL(url);
 }
 
+/** Yesterday (or the last day with tasks) and today, ready for a stand-up chat. */
+function dailyReport() {
+  const days = historyDays().map((day) => ({
+    ...day,
+    tasks: day.tasks.filter((task) => !task.deletedAt),
+  }));
+  const today = days.find((day) => day.isToday) ?? { date: todayKey(), tasks: [] };
+  const previous = days.find((day) => !day.isToday && day.tasks.length);
+  const name = getState().settings.name.trim();
+  const sections = [];
+  if (previous) {
+    const label = previous.date === yesterdayKey() ? t('daily.previous') : t('daily.lastDay');
+    sections.push({ title: `${label} (${formatArchiveDate(previous.date)})`, tasks: previous.tasks });
+  }
+  sections.push({ title: `${t('daily.today')} (${formatArchiveDate(today.date)})`, tasks: today.tasks });
+  return {
+    title: [t('daily.title'), name].filter(Boolean).join(' · '),
+    sections,
+  };
+}
+
+function dailyTaskLine(task) {
+  const mark = task.completed ? '[x]' : '[ ]';
+  const spent = elapsedMs(task) >= 60000 ? ` (${formatSpent(elapsedMs(task))})` : '';
+  return `- ${mark} ${task.title}${spent}`;
+}
+
+function dailyText() {
+  const report = dailyReport();
+  const lines = [report.title];
+  for (const section of report.sections) {
+    lines.push('', section.title);
+    if (!section.tasks.length) lines.push(`- ${t('daily.none')}`);
+    for (const task of section.tasks) {
+      lines.push(dailyTaskLine(task));
+      for (const comment of task.comments ?? []) lines.push(`    - ${comment.text}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function copyDaily(button) {
+  const done = () => {
+    button.classList.add('is-copied');
+    button.title = t('data.copied');
+    button.setAttribute('aria-label', t('data.copied'));
+    window.setTimeout(() => {
+      button.classList.remove('is-copied');
+      button.title = t('data.copyDaily');
+      button.setAttribute('aria-label', t('data.copyDaily'));
+    }, 1600);
+  };
+  navigator.clipboard?.writeText(dailyText()).then(done, () => {});
+}
+
 function downloadPdf() {
-  const { settings } = getState();
-  const days = allHistory();
+  const days = historyDays();
   const allTasks = days.flatMap((day) => day.tasks);
   const doneCount = allTasks.filter((task) => task.completed && !task.deletedAt).length;
   const tracked = allTasks.reduce((sum, task) => sum + elapsedMs(task), 0);
-  const name = settings.name.trim();
-  const items = [
-    { text: t('data.reportTitle'), style: 'h1' },
-    { text: name ? `TODO · ${name}` : 'TODO', style: 'meta' },
-    { text: t('data.reportGenerated', { date: formatLongDate() }), style: 'meta' },
-    {
-      text: `${t('data.statTasks')}: ${allTasks.length}    ${t('data.statDone')}: ${doneCount}    ${t('data.statTime')}: ${formatDuration(tracked)}    ${t('data.statDays')}: ${days.filter((day) => day.tasks.length).length}`,
-      style: 'body',
-      gap: 8,
-    },
-  ];
+  const report = dailyReport();
 
-  const populated = days.filter((day) => day.tasks.length);
-  if (!populated.length) {
-    items.push({ text: t('data.empty'), style: 'body', gap: 12 });
+  // Page 1: the stand-up summary, one line per task so it pastes cleanly into a chat.
+  const items = [
+    { text: report.title, style: 'h1' },
+    { text: formatLongDate(), style: 'meta' },
+  ];
+  for (const section of report.sections) {
+    items.push({ text: section.title, style: 'h2', gap: 12 });
+    if (!section.tasks.length) items.push({ text: `- ${t('daily.none')}`, style: 'body', gap: 2 });
+    for (const task of section.tasks) {
+      items.push({ text: dailyTaskLine(task), style: 'body', hang: 22, gap: 2 });
+      for (const comment of task.comments ?? []) {
+        items.push({ text: `- ${comment.text}`, style: 'meta', indent: 22, hang: 8 });
+      }
+    }
   }
 
+  // Following pages: the full history.
+  const populated = days.filter((day) => day.tasks.length);
+  items.push(
+    { pageBreak: true },
+    { text: t('data.reportHistory'), style: 'h1' },
+    { text: t('data.reportGenerated', { date: formatLongDate() }), style: 'meta' },
+    {
+      text: `${t('data.statTasks')}: ${allTasks.length} · ${t('data.statDone')}: ${doneCount} · ${t('data.statTime')}: ${formatSpent(tracked)} · ${t('data.statDays')}: ${populated.length}`,
+      style: 'meta',
+      gap: 4,
+    },
+  );
+  if (!populated.length) items.push({ text: t('data.empty'), style: 'body', gap: 12 });
   for (const day of populated) {
-    items.push({
-      text: day.isToday ? t('data.today') : formatArchiveDate(day.date),
-      style: 'h2',
-      gap: 14,
-    });
-    for (const task of day.tasks.slice().sort((a, b) => a.createdAt - b.createdAt)) {
-      const spent = elapsedMs(task) >= 1000 ? ` · ${formatDuration(elapsedMs(task))}` : '';
+    items.push({ text: formatArchiveDate(day.date), style: 'h2', gap: 12 });
+    for (const task of day.tasks) {
+      const spent = elapsedMs(task) >= 60000 ? ` · ${formatSpent(elapsedMs(task))}` : '';
       items.push({
-        text: `[${t(`status.${taskStatus(task)}`)}] ${task.title}`,
+        text: `- ${task.title} [${t(`status.${taskStatus(task)}`)}] · ${formatClock(task.createdAt)}${spent}`,
         style: 'body',
-        gap: 6,
+        hang: 8,
+        gap: 2,
       });
-      items.push({
-        text: `${formatClock(task.createdAt)}${spent}`,
-        style: 'meta',
-        indent: 12,
-      });
-      const comments = task.comments ?? [];
-      if (!comments.length) continue;
-      items.push({ text: t('data.reportComments'), style: 'meta', indent: 12 });
-      for (const comment of comments) {
-        items.push({ text: `- ${comment.text}`, style: 'meta', indent: 22 });
+      for (const comment of task.comments ?? []) {
+        items.push({ text: `- ${comment.text}`, style: 'meta', indent: 14, hang: 8 });
       }
     }
   }
@@ -571,7 +693,7 @@ function downloadPdf() {
   const blob = new Blob([buildPdf(items)], { type: 'application/pdf' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = todayKey();
   link.href = url;
   link.download = `${t('data.exportSlug')}-${stamp}.pdf`;
   link.click();
@@ -608,6 +730,13 @@ function onClick(event) {
     downloadExport();
   } else if (action === 'export-pdf') {
     downloadPdf();
+  } else if (action === 'copy-daily') {
+    copyDaily(actionEl);
+  } else if (action === 'toggle-comments') {
+    if (openComments.has(id)) openComments.delete(id);
+    else openComments.add(id);
+    pendingFocus = { task: id, target: 'comments' };
+    render();
   } else if (action === 'reset-tasks') {
     resetTasks();
     actionEl.textContent = t('settings.resetDone');
@@ -746,6 +875,9 @@ function scheduleMidnightReset() {
       if (running) go(`/foco/${running.id}`);
       else if (parseRoute().name === 'focus') go('/');
       else render();
+    } else if (!['focus', 'settings'].includes(parseRoute().name)) {
+      // Without the daily reset, day groups still shift (today becomes yesterday).
+      render();
     }
     scheduleMidnightReset();
   }, msUntilMidnight() + 50);

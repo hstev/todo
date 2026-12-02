@@ -315,6 +315,20 @@ export function activeTasks() {
   return state.tasks.filter((task) => !task.deletedAt);
 }
 
+/** Active tasks grouped by creation day, newest day first. Today is always present. */
+export function activeTasksByDay() {
+  const today = todayKey();
+  const byDate = new Map([[today, []]]);
+  for (const task of activeTasks()) {
+    const date = dayKeyOf(task.createdAt);
+    if (!byDate.has(date)) byDate.set(date, []);
+    byDate.get(date).push(task);
+  }
+  return [...byDate.entries()]
+    .sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0))
+    .map(([date, tasks]) => ({ date, isToday: date === today, tasks }));
+}
+
 export function deletedTasks() {
   return state.tasks
     .filter((task) => task.deletedAt)
@@ -343,6 +357,38 @@ export function exportPayload() {
   snapshot.tasks = snapshot.tasks.map((task) => settleTimer(task));
   snapshot.exportedAt = new Date().toISOString();
   return snapshot;
+}
+
+export function dayKeyOf(timestamp) {
+  return todayKey(new Date(timestamp));
+}
+
+export function yesterdayKey(now = new Date()) {
+  const date = new Date(now);
+  date.setDate(date.getDate() - 1);
+  return todayKey(date);
+}
+
+/**
+ * Every day with tasks, newest first. Archived days keep their archive date;
+ * live tasks are grouped by the day they were created. Today is always present.
+ */
+export function historyDays() {
+  const today = todayKey();
+  const byDate = new Map([[today, []]]);
+  const push = (date, tasks) => {
+    if (!byDate.has(date)) byDate.set(date, []);
+    byDate.get(date).push(...tasks);
+  };
+  for (const day of state.archive) push(day.date, day.tasks);
+  for (const task of state.tasks) push(dayKeyOf(task.createdAt), [task]);
+  return [...byDate.entries()]
+    .sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0))
+    .map(([date, tasks]) => ({
+      date,
+      isToday: date === today,
+      tasks: tasks.slice().sort((a, b) => a.createdAt - b.createdAt),
+    }));
 }
 
 export function taskStatus(task) {

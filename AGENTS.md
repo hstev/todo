@@ -11,7 +11,11 @@ npm run build
 npm run preview
 ```
 
-Node 18+. `vite.config.js` uses `base: './'` so the build can be served from a subdirectory.
+Node 18+ (`.nvmrc` pins 24, also used by CI). `vite.config.js` uses `base: './'` so the build can be served from a subdirectory.
+
+## Deploy
+
+`.github/workflows/pages.yml` builds on every push to `main` and deploys `dist/` to GitHub Pages. Repo setting required once: Settings → Pages → Source: **GitHub Actions**. Keep the `actions/*` majors current (old majors run on deprecated Node runtimes).
 
 There is no test runner. Verify UI changes in the browser: create, rename, complete, delete/restore, timer/focus, comments, settings, midnight archive (or toggle visibility after changing the date), JSON/PDF export.
 
@@ -50,6 +54,7 @@ Invariants:
 - Empty titles are ignored. Trim before save.
 - `resetTasks` clears today + deleted; archive stays.
 - If `dailyReset` is on and the calendar day changed, archive today (settle timers) and start empty. This runs on load, `visibilitychange`, and a midnight timeout.
+- If `dailyReset` is off, tasks stay in `tasks` across days. Home and Data group them by the local day of `createdAt` (`activeTasksByDay`, `historyDays` in `store.js`); archived days keep their `date`.
 
 ## UI
 
@@ -61,6 +66,8 @@ Render by replacing `#app` innerHTML, except:
 
 - Settings: applying theme/locale must not wipe the form.
 - Focus: comment list updates in place so the composer and scroll position survive.
+
+Home shows a day heading per group only when there is more than one day. Tasks with comments get a toggle that expands them read-only in the row (no timer needed); editing comments stays in focus.
 
 Event delegation via `data-action`. Always `escapeHtml` user text. Prefer CSS variables already in `style.css` (`--bg`, `--ink`, `--accent`, …) and `[data-theme]`.
 
@@ -74,7 +81,9 @@ Never hardcode user-visible copy. Use `t('dot.path')` and `{n}` / `{date}` place
 
 ## PDF
 
-`src/pdf.js` encodes WinAnsi itself. Do not add a PDF dependency for export. Keep ASCII-safe fallbacks for characters the encoder cannot represent.
+Page 1 of the export is the stand-up summary (yesterday or last day with tasks, then today; one `- [x] title (1h 20m)` line per task, comments as sub-bullets). The same text is what Data's copy button puts on the clipboard (`dailyText` in `app.js`). Following pages hold the full history.
+
+`src/pdf.js` encodes WinAnsi itself. Items support `indent`, `hang` (continuation indent for wrapped lines) and `{ pageBreak: true }`. Do not add a PDF dependency for export. Keep ASCII-safe fallbacks for characters the encoder cannot represent.
 
 ## Style of change
 

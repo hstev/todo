@@ -98,16 +98,23 @@ function paginate(items) {
   };
 
   for (const item of items) {
+    if (item.pageBreak) {
+      if (stream) flush();
+      continue;
+    }
     const style = item.style ?? 'body';
     const indent = item.indent ?? 0;
+    // Wrapped continuation lines are pushed right by `hang` so bullets stay readable.
+    const hang = item.hang ?? 0;
     const gap = item.gap ?? 0;
-    const wrapped = wrapLine(item.text ?? '', maxCharsFor(style, indent));
+    const wrapped = wrapLine(item.text ?? '', maxCharsFor(style, indent + hang));
     for (const [index, line] of wrapped.entries()) {
       const leading = LINE[style].leading + (index === 0 ? gap : 0);
       if (y - leading < MARGIN) flush();
       y -= leading;
       const spec = LINE[style];
-      stream += `/${spec.font} ${spec.size} Tf\n1 0 0 1 ${MARGIN + indent} ${y.toFixed(2)} Tm\n${pdfLiteral(line)} Tj\n`;
+      const x = MARGIN + indent + (index === 0 ? 0 : hang);
+      stream += `/${spec.font} ${spec.size} Tf\n1 0 0 1 ${x} ${y.toFixed(2)} Tm\n${pdfLiteral(line)} Tj\n`;
     }
   }
 

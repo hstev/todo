@@ -92,7 +92,8 @@ button {
 }
 
 .shell {
-  width: min(100%, 34rem);
+  --shell-w: 34rem;
+  width: min(100%, var(--shell-w));
   margin-inline: auto;
   padding: 1.5rem 1.15rem 6.5rem;
 }
@@ -334,12 +335,85 @@ h1 {
   margin-bottom: 1.75rem;
 }
 
-.journal h2 {
-  margin: 0 0 0.65rem;
-  font-size: 0.82rem;
-  font-weight: 500;
+.day + .day {
+  margin-top: 2rem;
+}
+
+.day-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+  margin: 0 0 0.35rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.day-name {
+  font-family: var(--serif);
+  font-size: 1.2rem;
+  color: var(--ink);
+}
+
+.day-date {
   color: var(--muted);
-  text-transform: lowercase;
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 0.9rem;
+}
+
+.day-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.comment-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.72rem;
+  padding: 0.15rem 0.35rem;
+  margin: -0.15rem 0;
+}
+
+.comment-toggle svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.comment-toggle:hover,
+.comment-toggle.is-open {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.row-comments {
+  grid-column: 2 / -1;
+  list-style: none;
+  margin: 0 0 0.6rem;
+  padding: 0.1rem 0 0.1rem 0.8rem;
+  border-left: 2px solid var(--accent-soft);
+  display: grid;
+  gap: 0.45rem;
+}
+
+.row-comments p {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.row-comments .comment-meta {
+  display: block;
 }
 
 .journal ul {
@@ -359,9 +433,25 @@ h1 {
 }
 
 .journal-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+.journal-comments {
+  grid-column: 2 / -1;
+  margin: 0.1rem 0 0.2rem;
+  padding: 0 0 0 0.8rem;
+  border-left: 2px solid var(--accent-soft);
+  display: grid;
+  gap: 0.2rem;
+}
+
+.journal .journal-comments li {
+  display: block;
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
 }
 
 .journal-meta {
@@ -520,6 +610,11 @@ fieldset.field {
   height: 1.25rem;
 }
 
+.icon-btn.is-copied {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+}
+
 .focus {
   position: relative;
   height: 100dvh;
@@ -605,7 +700,7 @@ fieldset.field {
 }
 
 .focus-notes {
-  width: min(100%, 34rem);
+  width: min(100%, var(--notes-w, 34rem));
   margin-inline: auto;
   max-height: min(42vh, 24rem);
   display: flex;
@@ -715,16 +810,26 @@ fieldset.field {
     grid-template-columns: repeat(4, 1fr);
   }
 
-  .journal li {
-    grid-template-columns: 5.6rem minmax(0, 1fr) auto;
-  }
-
   .journal-meta {
     grid-column: auto;
   }
 
   .shell {
-    padding: 4.5rem 1.5rem 4rem;
+    --shell-w: 46rem;
+    padding: 4.5rem 2rem 4rem;
+  }
+
+  .focus-notes {
+    --notes-w: 44rem;
+  }
+
+  .row {
+    gap: 0.75rem;
+  }
+
+  .journal li {
+    grid-template-columns: 6.5rem minmax(0, 1fr) auto;
+    gap: 0.35rem 1rem;
   }
 
   .nav {
@@ -748,6 +853,16 @@ fieldset.field {
 @media (min-width: 960px) {
   .shell {
     padding-top: 6rem;
+  }
+}
+
+@media (min-width: 1200px) {
+  .shell {
+    --shell-w: 56rem;
+  }
+
+  .focus-notes {
+    --notes-w: 50rem;
   }
 }
 
