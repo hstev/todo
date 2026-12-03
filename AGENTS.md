@@ -31,6 +31,8 @@ There is no test runner. Verify UI changes in the browser: create, rename, compl
 | `src/pdf.js` | Hand-rolled PDF (no library) |
 | `src/icons.js` | Inline SVGs |
 | `src/style.css` | Tokens + light/dark |
+| `public/og-image.png` | Social preview (1200×630), copied to the build root |
+| `docs/` | `banner.svg` (README) and `og-image.svg` (source of the preview PNG) |
 
 Keep domain logic in `store.js`. Keep rendering and DOM events in `app.js`. Do not introduce React, a component library, or a state library.
 
@@ -39,26 +41,33 @@ Keep domain logic in `store.js`. Keep rendering and DOM events in `app.js`. Do n
 Storage key: `hstev-todo:v1`. Do not rename it or change the persisted shape without a migration that still reads the current key.
 
 ```
-settings: { name, dailyReset, theme, locale }
+settings: { name, dailyReset, theme, locale, dailyGoalHours }
 lastResetDate: "YYYY-MM-DD"
 tasks: Task[]          // today, including soft-deleted
 archive: { date, archivedAt, tasks }[]
+dayLog: { date, trackedMs, goalReachedAt, goalDecision }   // current day only
 ```
+
+`dayLog` and `dailyGoalHours` were added later; `loadRaw` fills defaults (and seeds `trackedMs` from today's tasks) when they are missing.
 
 A task has `id`, `title`, `completed`, timestamps (`createdAt`, `updatedAt`, `completedAt`, `deletedAt`), `timeSpentMs`, `timerStartedAt`, and `comments[]`. Comments are `{ id, text, createdAt, updatedAt }` (max 280 chars in the UI).
 
 Invariants:
 
 - Only one timer runs at a time; `startTimer` settles every other task.
-- Delete is soft (`deletedAt`). No confirm dialog. Restore from `#/eliminados`.
+- Delete is soft (`deletedAt`). No confirm dialog. Restore from `#/deleted`.
+- `#/deleted` can also delete permanently (`purgeTask`, `purgeDeleted`: only soft-deleted tasks in `tasks`; archive stays). No dialog either: the button arms on the first click and acts on the second; it disarms after 4 s or on navigation.
 - Empty titles are ignored. Trim before save.
 - `resetTasks` clears today + deleted; archive stays.
+- `dailyReset` defaults to off for new installs (saved settings keep their value).
 - If `dailyReset` is on and the calendar day changed, archive today (settle timers) and start empty. This runs on load, `visibilitychange`, and a midnight timeout.
+- Every timer stop in a real action goes through `stopTimer` in `store.js`, which adds the part of the interval that fell on today to `dayLog.trackedMs`. `settleTimer` stays pure (used by export). `dayLog` resets itself when its `date` is not today.
+- Daily goal (`dailyGoalHours`, 0 = off, 0–24): when `trackedTodayMs()` reaches it, `markGoalReached` fires once per day; the app plays a Web Audio chime and opens a `<dialog>` (outside `#app`) asking to continue or finish. `finish` pauses the running timer. The success banner on Home shows only when `goalDecision === 'continue'` for today.
 - If `dailyReset` is off, tasks stay in `tasks` across days. Home and Data group them by the local day of `createdAt` (`activeTasksByDay`, `historyDays` in `store.js`); archived days keep their `date`.
 
 ## UI
 
-Hash routes (Spanish paths; keep them): `#/`, `#/foco/:id`, `#/eliminados`, `#/datos`, `#/ajustes`.
+Hash routes: `#/`, `#/focus/:id`, `#/deleted`, `#/data`, `#/settings`. The old Spanish paths (`#/foco/:id`, `#/eliminados`, `#/datos`, `#/ajustes`) are rewritten in place by `upgradeLegacyHash()`; keep that map so saved links keep working.
 
 A running timer always redirects to focus. Escape on the focus screen pauses and returns home.
 
@@ -67,7 +76,7 @@ Render by replacing `#app` innerHTML, except:
 - Settings: applying theme/locale must not wipe the form.
 - Focus: comment list updates in place so the composer and scroll position survive.
 
-Home shows a day heading per group only when there is more than one day. Tasks with comments get a toggle that expands them read-only in the row (no timer needed); editing comments stays in focus.
+Home shows a day heading per group only when there is more than one day. Tasks with comments get a toggle that expands them read-only in the row (no timer needed); editing comments stays in focus. An eye toggle shows the full title under the row; it only appears when the title input is cut off (`markTruncatedTitles()` after render and on resize) or is already open.
 
 Event delegation via `data-action`. Always `escapeHtml` user text. Prefer CSS variables already in `style.css` (`--bg`, `--ink`, `--accent`, …) and `[data-theme]`.
 
@@ -78,6 +87,10 @@ Never hardcode user-visible copy. Use `t('dot.path')` and `{n}` / `{date}` place
 `en.js` and `es.js` must stay key-for-key in sync. To add a language: create `src/i18n/xx.js`, register it in `dictionaries`, and add a `localeChoices` entry.
 
 `locale: 'system'` follows `navigator.languages` (first matching `en` or `es`, else `en`).
+
+## SEO / link previews
+
+`index.html` holds the static `<title>`, description, Open Graph and Twitter tags. They use absolute URLs on `https://hstev.github.io/todo/`; update them if the site moves. Social sites do not accept SVG, so after editing `docs/og-image.svg` re-export it to `public/og-image.png` at 1200×630.
 
 ## PDF
 

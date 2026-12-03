@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-labelledby="title desc">
+  <title id="title">Hoy — a calm daily task list with time tracking</title>
+  <desc id="desc">Banner showing the app name, its tagline and a sketch of the task list with a running timer and a daily goal bar.</desc>
+  <style>
+    .bg { fill: #f3efe6; }
+    .card { fill: #faf7f1; stroke: #ddd4c6; }
+    .ink { fill: #1f1a14; }
+    .muted { fill: #6f675c; }
+    .line { stroke: #ddd4c6; }
+    .accent { fill: #b4371f; }
+    .accent-stroke { stroke: #b4371f; }
+    .ok { fill: #2f5d45; }
+    .ok-soft { fill: #2f5d45; opacity: 0.14; }
+    .track { fill: #ddd4c6; }
+    .circle { fill: none; stroke: #1f1a14; stroke-opacity: 0.35; }
+    .check { stroke: #f3efe6; }
+    .serif { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; }
+    .sans { font-family: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #161310; }
+      .card { fill: #1e1a16; stroke: #322c26; }
+      .ink { fill: #f2ebe1; }
+      .muted { fill: #a3988c; }
+      .line { stroke: #322c26; }
+      .accent { fill: #e26a4e; }
+      .accent-stroke { stroke: #e26a4e; }
+      .ok { fill: #8fcaab; }
+      .ok-soft { fill: #8fcaab; opacity: 0.14; }
+      .track { fill: #322c26; }
+      .circle { stroke: #f2ebe1; }
+      .check { stroke: #161310; }
+    }
+  </style>
+
+  <rect class="bg" width="1280" height="400" rx="24"/>
+
+  <!-- Left: name and pitch -->
+  <text class="muted serif" x="80" y="118" font-size="24" font-style="italic">Personal daily planner</text>
+  <text class="ink serif" x="76" y="200" font-size="96" font-weight="500" letter-spacing="-3">Hoy</text>
+  <text class="ink sans" x="80" y="250" font-size="26">Plan today. Time what matters.</text>
+  <text class="muted sans" x="80" y="288" font-size="20">Tasks · timer · daily goal · stand-up export</text>
+  <text class="muted sans" x="80" y="320" font-size="20">Vanilla JS · no backend · your data stays in the browser</text>
+
+  <!-- Right: sketch of the app -->
+  <g transform="translate(700 52)">
+    <rect class="card" width="500" height="296" rx="18" stroke-width="1.5"/>
+
+    <text class="muted serif" x="32" y="46" font-size="15" font-style="italic">Wednesday, December 2</text>
+    <text class="ink serif" x="32" y="80" font-size="28" font-weight="500">Good morning</text>
+
+    <!-- daily goal -->
+    <rect class="track" x="32" y="102" width="340" height="6" rx="3"/>
+    <rect class="ok" x="32" y="102" width="255" height="6" rx="3"/>
+    <text class="muted sans" x="388" y="110" font-size="13">6h of 8h</text>
+
+    <!-- task 1: running -->
+    <circle class="circle" cx="42" cy="146" r="9" stroke-width="1.6"/>
+    <text class="ink sans" x="64" y="151" font-size="16">Review payments PR</text>
+    <text class="accent sans" x="372" y="151" font-size="14">1:20:00</text>
+    <path class="accent" d="M446 140v14l11-7z"/>
+    <line class="line" x1="32" y1="172" x2="468" y2="172" stroke-width="1"/>
+
+    <!-- task 2: with comments -->
+    <circle class="circle" cx="42" cy="196" r="9" stroke-width="1.6"/>
+    <text class="ink sans" x="64" y="201" font-size="16">Write integration tests</text>
+    <path class="accent-stroke" d="M390 189h16v11h-10l-5 4v-4h-1z" fill="none" stroke-width="1.5" stroke-linejoin="round"/>
+    <text class="accent sans" x="412" y="201" font-size="13">2</text>
+    <line class="line" x1="32" y1="222" x2="468" y2="222" stroke-width="1"/>
+
+    <!-- task 3: done -->
+    <circle class="ok" cx="42" cy="246" r="10"/>
+    <path class="check" d="m37 246 4 4 7-8" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="muted sans" x="64" y="251" font-size="16" text-decoration="line-through">Deploy to staging</text>
+    <text class="muted sans" x="410" y="251" font-size="13">25:00</text>
+  </g>
+</svg>

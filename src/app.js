@@ -3,15 +3,20 @@ import {
   addTask,
   activeTasksByDay,
   completeFromFocus,
+  decideGoal,
   deleteComment,
   deletedTasks,
   elapsedMs,
   exportPayload,
   getState,
+  goalStatus,
   historyDays,
+  markGoalReached,
   maybeResetDay,
   msUntilMidnight,
   pauseTimer,
+  purgeDeleted,
+  purgeTask,
   renameTask,
   restoreTask,
   runningTask,
@@ -42,13 +47,31 @@ import { buildPdf } from './pdf.js';
 
 const app = document.getElementById('app');
 
+/** Old Spanish paths, kept so saved links and open tabs still land in the right place. */
+const LEGACY_ROUTES = [
+  [/^\/foco\//, '/focus/'],
+  [/^\/eliminados$/, '/deleted'],
+  [/^\/datos$/, '/data'],
+  [/^\/ajustes$/, '/settings'],
+];
+
+function upgradeLegacyHash() {
+  const hash = location.hash.replace(/^#/, '');
+  for (const [pattern, replacement] of LEGACY_ROUTES) {
+    if (pattern.test(hash)) {
+      history.replaceState(null, '', `#${hash.replace(pattern, replacement)}`);
+      return;
+    }
+  }
+}
+
 function parseRoute() {
   const hash = location.hash.replace(/^#/, '') || '/';
-  const focus = hash.match(/^\/foco\/(.+)$/);
+  const focus = hash.match(/^\/focus\/(.+)$/);
   if (focus) return { name: 'focus', id: decodeURIComponent(focus[1]) };
-  if (hash === '/eliminados') return { name: 'deleted' };
-  if (hash === '/datos') return { name: 'data' };
-  if (hash === '/ajustes') return { name: 'settings' };
+  if (hash === '/deleted') return { name: 'deleted' };
+  if (hash === '/data') return { name: 'data' };
+  if (hash === '/settings') return { name: 'settings' };
   return { name: 'home' };
 }
 
@@ -78,9 +101,9 @@ function nav(active) {
   const deletedCount = deletedTasks().length;
   const items = [
     ['/', t('nav.today'), active === 'home'],
-    ['/eliminados', t('nav.deleted'), active === 'deleted', deletedCount],
-    ['/datos', t('nav.data'), active === 'data'],
-    ['/ajustes', t('nav.settings'), active === 'settings'],
+    ['/deleted', t('nav.deleted'), active === 'deleted', deletedCount],
+    ['/data', t('nav.data'), active === 'data'],
+    ['/settings', t('nav.settings'), active === 'settings'],
   ];
   return `
     <nav class="nav" aria-label="${escapeHtml(t('nav.aria'))}">
@@ -120,7 +143,127 @@ function header() {
   `;
 }
 
+function goalPercent(status) {
+  if (!status.goalMs) return 0;
+  return Math.min(100, Math.round((status.trackedMs / status.goalMs) * 100));
+}
+
+function goalText(status) {
+  return t('goal.progress', { done: formatSpent(status.trackedMs), goal: formatSpent(status.goalMs) });
+}
+
+/** Progress toward the daily goal. Kept live by tick() through [data-goal]. */
+function goalProgress(status = goalStatus()) {
+  if (!status.enabled) return '';
+  const pct = goalPercent(status);
+  return `
+    <div class="goal ${status.met ? 'is-met' : ''}" data-goal role="progressbar" aria-label="${escapeHtml(t('goal.aria'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
+      <span class="goal-bar"><span class="goal-fill" style="width: ${pct}%"></span></span>
+      <span class="goal-text">${escapeHtml(goalText(status))}</span>
+    </div>`;
+}
+
+/** Shown on home only after choosing to keep going; dayLog resets at midnight, so this does too. */
+function goalBanner(status = goalStatus()) {
+  if (!status.enabled || !status.reachedAt || status.decision !== 'continue') return '';
+  return `
+    <p class="goal-banner" role="status">
+      <span class="goal-banner-icon" aria-hidden="true">${icons.check}</span>
+      ${escapeHtml(t('goal.banner', { goal: formatSpent(status.goalMs) }))}
+    </p>`;
+}
+
+let audioCtx = null;
+
+function unlockAudio() {
+  try {
+    audioCtx ??= new AudioContext();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch {
+    audioCtx = null;
+  }
+}
+
+/** Two soft sine notes; no audio file needed. */
+function chime() {
+  unlockAudio();
+  if (!audioCtx) return;
+  const start = audioCtx.currentTime;
+  [
+    [880, 0],
+    [1318.5, 0.18],
+  ].forEach(([frequency, delay]) => {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = frequency;
+    gain.gain.setValueAtTime(0.0001, start + delay);
+    gain.gain.exponentialRampToValueAtTime(0.22, start + delay + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + delay + 0.7);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(start + delay);
+    osc.stop(start + delay + 0.75);
+  });
+}
+
+/** Lives outside #app so re-renders never remove it. */
+function goalDialog() {
+  let dialog = document.getElementById('goal-dialog');
+  if (dialog) return dialog;
+  dialog = document.createElement('dialog');
+  dialog.id = 'goal-dialog';
+  dialog.className = 'goal-dialog';
+  dialog.addEventListener('click', (event) => {
+    const choice = event.target.closest('[data-goal-decision]')?.dataset.goalDecision;
+    if (choice) resolveGoal(choice);
+  });
+  // Escape means "not now": keep going, like the default button.
+  dialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    resolveGoal('continue');
+  });
+  document.body.append(dialog);
+  return dialog;
+}
+
+function openGoalDialog(status) {
+  const dialog = goalDialog();
+  dialog.setAttribute('aria-labelledby', 'goal-dialog-title');
+  dialog.innerHTML = `
+    <div class="goal-dialog-icon" aria-hidden="true">${icons.check}</div>
+    <h2 id="goal-dialog-title">${escapeHtml(t('goal.reachedTitle'))}</h2>
+    <p>${escapeHtml(t('goal.reachedBody', { time: formatSpent(status.trackedMs) }))}</p>
+    <div class="goal-dialog-actions">
+      <button class="btn ghost" type="button" data-goal-decision="finish">${escapeHtml(t('goal.finish'))}</button>
+      <button class="btn" type="button" data-goal-decision="continue" autofocus>${escapeHtml(t('goal.continue'))}</button>
+    </div>`;
+  if (!dialog.open) dialog.showModal();
+}
+
+function resolveGoal(choice) {
+  const dialog = document.getElementById('goal-dialog');
+  if (dialog?.open) dialog.close();
+  decideGoal(choice);
+  if (choice === 'finish') {
+    pendingFocus = 'composer';
+    go('/');
+  }
+}
+
+function checkGoal(now = Date.now()) {
+  const status = goalStatus(now);
+  if (!status.met) return;
+  if (markGoalReached(now)) {
+    chime();
+    openGoalDialog(status);
+  } else if (!status.decision && !document.getElementById('goal-dialog')?.open) {
+    // Reloaded before choosing: ask again, without the sound.
+    openGoalDialog(status);
+  }
+}
+
 const openComments = new Set();
+const openTitles = new Set();
 
 function dayLabel(date) {
   if (date === todayKey()) return t('day.today');
@@ -136,16 +279,37 @@ function taskMeta(task, now) {
   if (spent >= 1000) {
     bits.push(`<span class="tracked" data-elapsed="${task.id}">${formatDuration(spent)}</span>`);
   }
+  // Hidden by CSS unless the title is cut off (see markTruncatedTitles) or already open.
+  const titleOpen = openTitles.has(task.id);
+  const titleLabel = titleOpen ? t('task.hideTitle') : t('task.showTitle');
+  const toggles = [
+    `<button class="title-toggle ${titleOpen ? 'is-open' : ''}" type="button" data-action="toggle-title" aria-expanded="${titleOpen}" aria-label="${escapeHtml(titleLabel)}" title="${escapeHtml(titleLabel)}">
+      ${titleOpen ? icons.eyeOff : icons.eye}
+    </button>`,
+  ];
   const count = task.comments?.length ?? 0;
   if (count) {
     const open = openComments.has(task.id);
     const label = open ? t('task.commentsHide') : t('task.comments', { n: count });
-    bits.push(`
+    toggles.push(`
       <button class="comment-toggle ${open ? 'is-open' : ''}" type="button" data-action="toggle-comments" aria-expanded="${open}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">
         ${icons.comment}<span>${count}</span>
       </button>`);
   }
-  return bits.join('<span class="dot" aria-hidden="true">·</span>');
+  return `${bits.join('<span class="dot" aria-hidden="true">·</span>')}${toggles.join('')}`;
+}
+
+function rowFullTitle(task) {
+  if (!openTitles.has(task.id)) return '';
+  return `<p class="row-fulltitle">${escapeHtml(task.title)}</p>`;
+}
+
+/** Flags rows whose title input cuts the text, so the eye toggle only shows when useful. */
+function markTruncatedTitles() {
+  document.querySelectorAll('.row[data-id] [data-role="title"]').forEach((input) => {
+    const row = input.closest('.row');
+    row.classList.toggle('is-truncated', input.scrollWidth > input.clientWidth + 1);
+  });
 }
 
 function rowComments(task, now) {
@@ -166,7 +330,7 @@ function rowComments(task, now) {
 
 function taskRow(task, now) {
   return `
-    <li class="row ${task.completed ? 'is-done' : ''}" data-id="${task.id}">
+    <li class="row ${task.completed ? 'is-done' : ''} ${openTitles.has(task.id) ? 'is-title-open' : ''}" data-id="${task.id}">
       <button class="check" type="button" data-action="toggle" aria-label="${
         task.completed ? escapeHtml(t('task.markOpen')) : escapeHtml(t('task.markDone'))
       }">
@@ -192,6 +356,7 @@ function taskRow(task, now) {
           ${icons.trash}
         </button>
       </div>
+      ${rowFullTitle(task)}
       ${rowComments(task, now)}
     </li>
   `;
@@ -243,19 +408,60 @@ function renderHome() {
     <div class="shell">
       ${header()}
       ${nav('home')}
+      ${goalBanner()}
+      ${goalProgress()}
       <div class="days">${sections.join('')}</div>
     </div>
   `;
 }
 
+/** Permanent deletes need a second click: a task id or 'all' while armed. */
+let armedPurge = null;
+let armedPurgeTimer = 0;
+
+function armPurge(target) {
+  armedPurge = target;
+  window.clearTimeout(armedPurgeTimer);
+  armedPurgeTimer = window.setTimeout(() => {
+    armedPurge = null;
+    if (parseRoute().name === 'deleted') render();
+  }, 4000);
+  render();
+}
+
+function disarmPurge() {
+  armedPurge = null;
+  window.clearTimeout(armedPurgeTimer);
+}
+
+function purgeButton(task) {
+  const armed = armedPurge === task.id;
+  const label = armed ? t('deleted.purgeConfirm') : t('deleted.purge');
+  return armed
+    ? `<button class="btn ghost danger purge-confirm" type="button" data-action="purge">${escapeHtml(label)}</button>`
+    : `<button class="icon-btn danger" type="button" data-action="purge" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">
+        ${icons.trash}
+      </button>`;
+}
+
 function renderDeleted() {
   const tasks = deletedTasks();
   const now = Date.now();
+  const allArmed = armedPurge === 'all';
   return `
     <div class="shell">
-      <header class="masthead">
-        <p class="date">${escapeHtml(t('deleted.kicker'))}</p>
-        <h1>${escapeHtml(t('deleted.title'))}</h1>
+      <header class="masthead cluster">
+        <div>
+          <p class="date">${escapeHtml(t('deleted.kicker'))}</p>
+          <h1>${escapeHtml(t('deleted.title'))}</h1>
+        </div>
+        ${
+          tasks.length
+            ? `<button class="btn ghost danger ${allArmed ? 'is-armed' : ''}" type="button" data-action="purge-all">
+                ${escapeHtml(allArmed ? t('deleted.purgeAllConfirm', { n: tasks.length }) : t('deleted.purgeAll'))}
+              </button>`
+            : ''
+        }
       </header>
       ${nav('deleted')}
       ${
@@ -272,9 +478,10 @@ function renderDeleted() {
                         <span data-relative="${task.deletedAt}" data-relative-kind="deleted">${escapeHtml(t('deleted.prefix'))}${relativeTime(task.deletedAt, now)}</span>
                       </div>
                       <div class="actions always">
-                        <button class="icon-btn" type="button" data-action="restore" aria-label="${escapeHtml(t('deleted.restore'))}">
+                        <button class="icon-btn" type="button" data-action="restore" aria-label="${escapeHtml(t('deleted.restore'))}" title="${escapeHtml(t('deleted.restore'))}">
                           ${icons.restore}
                         </button>
+                        ${purgeButton(task)}
                       </div>
                     </li>`,
                 )
@@ -395,6 +602,11 @@ function renderSettings() {
             <small>${escapeHtml(t('settings.dailyResetHint'))}</small>
           </span>
         </label>
+        <label class="field">
+          <span>${escapeHtml(t('settings.goal'))}</span>
+          <input name="dailyGoalHours" type="number" min="0" max="24" step="0.5" inputmode="decimal" value="${Number(settings.dailyGoalHours) || 0}" />
+          <small>${escapeHtml(t('settings.goalHint'))}</small>
+        </label>
         <fieldset class="field">
           <legend>${escapeHtml(t('settings.theme'))}</legend>
           <div class="segmented" role="radiogroup" aria-label="${escapeHtml(t('settings.theme'))}">
@@ -468,6 +680,7 @@ function renderFocus(id) {
           <button class="btn ghost" type="button" data-action="pause" data-id="${task.id}">${escapeHtml(t('focus.pause'))}</button>
           <button class="btn" type="button" data-action="complete-focus" data-id="${task.id}">${escapeHtml(t('focus.done'))}</button>
         </div>
+        ${goalProgress()}
       </div>
       <section class="focus-notes" aria-label="${escapeHtml(t('focus.commentsAria'))}">
         <ul id="comment-list" class="focus-notes-list">${commentsHtml(task, now)}</ul>
@@ -544,9 +757,15 @@ function restoreFocus() {
       .querySelector(`[data-id="${pendingFocus.task}"] .comment-toggle`)
       ?.focus({ preventScroll: true });
   }
+  if (pendingFocus?.task && pendingFocus.target === 'title') {
+    document
+      .querySelector(`[data-id="${pendingFocus.task}"] .title-toggle`)
+      ?.focus({ preventScroll: true });
+  }
 }
 
 function render() {
+  upgradeLegacyHash();
   const route = parseRoute();
   const { settings } = getState();
   applyTheme(settings.theme);
@@ -555,7 +774,7 @@ function render() {
 
   const running = runningTask();
   if (running && route.name !== 'focus') {
-    go(`/foco/${running.id}`);
+    go(`/focus/${running.id}`);
     return;
   }
 
@@ -568,7 +787,10 @@ function render() {
 
   app.innerHTML = html;
 
-  if (route.name === 'home') restoreFocus();
+  if (route.name === 'home') {
+    markTruncatedTitles();
+    restoreFocus();
+  }
 }
 
 function downloadExport() {
@@ -714,10 +936,25 @@ function onClick(event) {
     pendingFocus = 'composer';
     softDelete(id);
   } else if (action === 'restore') {
+    disarmPurge();
     restoreTask(id);
+  } else if (action === 'purge') {
+    if (armedPurge === id) {
+      disarmPurge();
+      purgeTask(id);
+    } else {
+      armPurge(id);
+    }
+  } else if (action === 'purge-all') {
+    if (armedPurge === 'all') {
+      disarmPurge();
+      purgeDeleted();
+    } else {
+      armPurge('all');
+    }
   } else if (action === 'play') {
     startTimer(id);
-    go(`/foco/${id}`);
+    go(`/focus/${id}`);
   } else if (action === 'pause') {
     pauseTimer(id);
     pendingFocus = 'composer';
@@ -732,6 +969,11 @@ function onClick(event) {
     downloadPdf();
   } else if (action === 'copy-daily') {
     copyDaily(actionEl);
+  } else if (action === 'toggle-title') {
+    if (openTitles.has(id)) openTitles.delete(id);
+    else openTitles.add(id);
+    pendingFocus = { task: id, target: 'title' };
+    render();
   } else if (action === 'toggle-comments') {
     if (openComments.has(id)) openComments.delete(id);
     else openComments.add(id);
@@ -834,9 +1076,16 @@ function onFocusOut(event) {
   }
 }
 
+function onGoalChange(event) {
+  if (event.target.name !== 'dailyGoalHours') return;
+  const hours = Math.max(0, Math.min(24, Number(event.target.value) || 0));
+  event.target.value = String(hours);
+  updateSettings({ dailyGoalHours: hours });
+}
+
 function onSettingsInput(event) {
   const form = event.target.closest('#settings-form');
-  if (!form) return;
+  if (!form || event.target.name === 'dailyGoalHours') return;
   const data = new FormData(form);
   const previousLocale = getState().settings.locale ?? 'system';
   const nextLocale = String(data.get('locale') ?? 'system');
@@ -865,6 +1114,15 @@ function tick() {
     if (!task) return;
     el.textContent = formatDuration(elapsedMs(task, now));
   });
+  const status = goalStatus(now);
+  document.querySelectorAll('[data-goal]').forEach((el) => {
+    const pct = goalPercent(status);
+    el.classList.toggle('is-met', status.met);
+    el.setAttribute('aria-valuenow', String(pct));
+    el.querySelector('.goal-fill').style.width = `${pct}%`;
+    el.querySelector('.goal-text').textContent = goalText(status);
+  });
+  checkGoal(now);
 }
 
 function scheduleMidnightReset() {
@@ -872,7 +1130,7 @@ function scheduleMidnightReset() {
     if (maybeResetDay()) {
       pendingFocus = 'composer';
       const running = runningTask();
-      if (running) go(`/foco/${running.id}`);
+      if (running) go(`/focus/${running.id}`);
       else if (parseRoute().name === 'focus') go('/');
       else render();
     } else if (!['focus', 'settings'].includes(parseRoute().name)) {
@@ -904,6 +1162,7 @@ export function mount() {
     render();
   });
   window.addEventListener('hashchange', () => {
+    disarmPurge();
     pendingFocus = parseRoute().name === 'home' ? 'composer' : null;
     render();
   });
@@ -930,6 +1189,7 @@ export function mount() {
   app.addEventListener('keydown', onKeydown);
   window.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
+    if (document.getElementById('goal-dialog')?.open) return;
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
     if (parseRoute().name !== 'focus') return;
     const running = runningTask();
@@ -941,11 +1201,21 @@ export function mount() {
   app.addEventListener('focusin', onFocusIn);
   app.addEventListener('focusout', onFocusOut);
   app.addEventListener('input', onSettingsInput);
+  app.addEventListener('change', onGoalChange);
+  // Browsers only allow sound after a user gesture; unlock it on the first one.
+  document.addEventListener('pointerdown', unlockAudio, { once: true });
+  document.addEventListener('keydown', unlockAudio, { once: true });
   window.setInterval(tick, 1000);
+  let resizeFrame = 0;
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(markTruncatedTitles);
+  });
   scheduleMidnightReset();
 
   const running = runningTask();
-  if (running) location.hash = `/foco/${running.id}`;
+  if (running) location.hash = `/focus/${running.id}`;
   pendingFocus = 'composer';
   render();
+  checkGoal();
 }
