@@ -778,6 +778,7 @@ function render() {
     return;
   }
 
+  renderedDay = todayKey();
   let html = '';
   if (route.name === 'home') html = renderHome();
   else if (route.name === 'deleted') html = renderDeleted();
@@ -1102,7 +1103,37 @@ function onSettingsInput(event) {
   }
 }
 
+/** The calendar day the screen was last drawn for. */
+let renderedDay = todayKey();
+
+/**
+ * Redraws when the calendar day changed since the last render. Polled from tick(),
+ * because the midnight timeout can fire hours late after sleep or in a background tab.
+ */
+function handleDayChange() {
+  const today = todayKey();
+  if (today === renderedDay) return false;
+  renderedDay = today;
+  // Yesterday's goal question no longer applies.
+  const dialog = document.getElementById('goal-dialog');
+  if (dialog?.open) dialog.close();
+  const archived = maybeResetDay();
+  const route = parseRoute().name;
+  pendingFocus = 'composer';
+  if (archived) {
+    const running = runningTask();
+    if (running) go(`/focus/${running.id}`);
+    else if (route === 'focus') go('/');
+    else render();
+  } else if (route !== 'focus' && route !== 'settings') {
+    // Without the daily reset, day groups shift and yesterday's goal banner must go.
+    render();
+  }
+  return true;
+}
+
 function tick() {
+  handleDayChange();
   const now = Date.now();
   document.querySelectorAll('[data-relative]').forEach((el) => {
     const kind = el.dataset.relativeKind;
@@ -1127,16 +1158,7 @@ function tick() {
 
 function scheduleMidnightReset() {
   window.setTimeout(() => {
-    if (maybeResetDay()) {
-      pendingFocus = 'composer';
-      const running = runningTask();
-      if (running) go(`/focus/${running.id}`);
-      else if (parseRoute().name === 'focus') go('/');
-      else render();
-    } else if (!['focus', 'settings'].includes(parseRoute().name)) {
-      // Without the daily reset, day groups still shift (today becomes yesterday).
-      render();
-    }
+    handleDayChange();
     scheduleMidnightReset();
   }, msUntilMidnight() + 50);
 }
@@ -1168,10 +1190,7 @@ export function mount() {
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
-    if (maybeResetDay()) {
-      pendingFocus = 'composer';
-      render();
-    }
+    handleDayChange();
   });
   app.addEventListener('submit', (event) => {
     event.preventDefault();

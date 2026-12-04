@@ -60,7 +60,7 @@ Invariants:
 - Empty titles are ignored. Trim before save.
 - `resetTasks` clears today + deleted; archive stays.
 - `dailyReset` defaults to off for new installs (saved settings keep their value).
-- If `dailyReset` is on and the calendar day changed, archive today (settle timers) and start empty. This runs on load, `visibilitychange`, and a midnight timeout.
+- If `dailyReset` is on and the calendar day changed, archive today (settle timers) and start empty. This runs on load and through `handleDayChange()` in `app.js`, which `tick()` polls every second (plus `visibilitychange` and a midnight timeout). Do not rely on the timeout alone: browsers fire it hours late after sleep or in background tabs. `handleDayChange()` also re-renders when the reset is off, so day groups and yesterday's goal banner/dialog update.
 - Every timer stop in a real action goes through `stopTimer` in `store.js`, which adds the part of the interval that fell on today to `dayLog.trackedMs`. `settleTimer` stays pure (used by export). `dayLog` resets itself when its `date` is not today.
 - Daily goal (`dailyGoalHours`, 0 = off, 0–24): when `trackedTodayMs()` reaches it, `markGoalReached` fires once per day; the app plays a Web Audio chime and opens a `<dialog>` (outside `#app`) asking to continue or finish. `finish` pauses the running timer. The success banner on Home shows only when `goalDecision === 'continue'` for today.
 - If `dailyReset` is off, tasks stay in `tasks` across days. Home and Data group them by the local day of `createdAt` (`activeTasksByDay`, `historyDays` in `store.js`); archived days keep their `date`.
