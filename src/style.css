@@ -539,8 +539,7 @@ h1 {
   color: var(--muted);
 }
 
-.field input[type="text"],
-.field input[type="number"] {
+.field input[type="text"] {
   width: 100%;
   border: 0;
   border-bottom: 1px solid var(--line);
@@ -549,8 +548,7 @@ h1 {
   outline: none;
 }
 
-.field input[type="text"]:focus,
-.field input[type="number"]:focus {
+.field input[type="text"]:focus {
   border-bottom-color: var(--ink);
 }
 
@@ -849,133 +847,6 @@ fieldset.field {
 
 .comment-composer input:focus {
   border-bottom-color: var(--ink);
-}
-
-/* Daily goal */
-
-.goal {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-  margin: 0 0 1.25rem;
-  color: var(--muted);
-  font-size: 0.78rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.goal-bar {
-  flex: 1;
-  height: 0.3rem;
-  border-radius: var(--radius);
-  background: var(--line);
-  overflow: hidden;
-}
-
-.goal-fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-  transition: width 0.6s ease;
-}
-
-.goal.is-met .goal-fill {
-  background: var(--ok);
-}
-
-.goal.is-met .goal-text {
-  color: var(--ok);
-}
-
-.goal-text {
-  white-space: nowrap;
-}
-
-.focus .goal {
-  width: min(100%, 20rem);
-  margin: 1.6rem 0 0;
-}
-
-.goal-banner {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  margin: 0 0 1rem;
-  padding: 0.7rem 0.9rem;
-  border-radius: 0.8rem;
-  background: color-mix(in srgb, var(--ok) 14%, transparent);
-  color: var(--ok);
-  font-size: 0.9rem;
-}
-
-.goal-banner-icon,
-.goal-dialog-icon {
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--ok);
-  color: var(--bg);
-}
-
-.goal-banner-icon {
-  width: 1.3rem;
-  height: 1.3rem;
-}
-
-.goal-banner-icon svg {
-  width: 0.8rem;
-  height: 0.8rem;
-}
-
-.goal-dialog {
-  width: min(calc(100% - 2rem), 24rem);
-  padding: 1.6rem 1.4rem 1.3rem;
-  border: 1px solid var(--line);
-  border-radius: 1.2rem;
-  background: var(--bg-soft);
-  color: var(--ink);
-  box-shadow: var(--shadow);
-  text-align: center;
-}
-
-.goal-dialog::backdrop {
-  background: color-mix(in srgb, var(--bg) 55%, transparent);
-  backdrop-filter: blur(4px);
-}
-
-.goal-dialog[open] {
-  animation: rise 0.25s ease;
-}
-
-.goal-dialog-icon {
-  width: 2.6rem;
-  height: 2.6rem;
-  margin: 0 auto 0.9rem;
-}
-
-.goal-dialog-icon svg {
-  width: 1.4rem;
-  height: 1.4rem;
-}
-
-.goal-dialog h2 {
-  margin: 0 0 0.4rem;
-  font-family: var(--serif);
-  font-size: 1.5rem;
-  font-weight: 500;
-}
-
-.goal-dialog p {
-  margin: 0 0 1.3rem;
-  color: var(--muted);
-}
-
-.goal-dialog-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.6rem;
 }
 
 @keyframes rise {

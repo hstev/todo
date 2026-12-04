@@ -4,7 +4,7 @@
 
 # Hoy
 
-**Hoy** ("today" in Spanish) is a small, calm daily task list with built-in time tracking. Plan your day, time the work that matters, set a daily hours goal, and export a ready-to-paste stand-up summary.
+**Hoy** ("today" in Spanish) is a small, calm daily task list with built-in time tracking. Plan your day, time the work that matters, and export a ready-to-paste stand-up summary.
 
 **Try it:** [hstev.github.io/todo](https://hstev.github.io/todo/)
 
@@ -23,12 +23,6 @@ It's vanilla JavaScript on top of Vite: no framework, no backend, no account. Ev
 - **Escape** pauses the timer and takes you back to your list.
 - Add, edit and delete **comments** (up to 280 characters) from the focus view.
 - **Read comments without starting the timer**: tap the comment icon on any task, including finished ones.
-
-### Daily goal
-- Set a target number of hours for the day in **Settings**.
-- A progress bar on the home and focus screens shows how much you've tracked today.
-- When you reach the goal, a short chime plays and a dialog asks whether to **keep going** or **wrap up for today**.
-- If you keep going, a success banner stays on the home screen until the day ends.
 
 ### Days & history
 - **Optional midnight reset** (off by default): when it's on, today's list is archived at 00:00 and you start fresh.

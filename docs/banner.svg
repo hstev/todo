@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-labelledby="title desc">
   <title id="title">Hoy — a calm daily task list with time tracking</title>
-  <desc id="desc">Banner showing the app name, its tagline and a sketch of the task list with a running timer and a daily goal bar.</desc>
+  <desc id="desc">Banner showing the app name, its tagline and a sketch of the task list with a running timer.</desc>
   <style>
     .bg { fill: #f3efe6; }
     .card { fill: #faf7f1; stroke: #ddd4c6; }
@@ -11,7 +11,6 @@
     .accent-stroke { stroke: #b4371f; }
     .ok { fill: #2f5d45; }
     .ok-soft { fill: #2f5d45; opacity: 0.14; }
-    .track { fill: #ddd4c6; }
     .circle { fill: none; stroke: #1f1a14; stroke-opacity: 0.35; }
     .check { stroke: #f3efe6; }
     .serif { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; }
@@ -26,7 +25,6 @@
       .accent-stroke { stroke: #e26a4e; }
       .ok { fill: #8fcaab; }
       .ok-soft { fill: #8fcaab; opacity: 0.14; }
-      .track { fill: #322c26; }
       .circle { stroke: #f2ebe1; }
       .check { stroke: #161310; }
     }
@@ -38,7 +36,7 @@
   <text class="muted serif" x="80" y="118" font-size="24" font-style="italic">Personal daily planner</text>
   <text class="ink serif" x="76" y="200" font-size="96" font-weight="500" letter-spacing="-3">Hoy</text>
   <text class="ink sans" x="80" y="250" font-size="26">Plan today. Time what matters.</text>
-  <text class="muted sans" x="80" y="288" font-size="20">Tasks · timer · daily goal · stand-up export</text>
+  <text class="muted sans" x="80" y="288" font-size="20">Tasks · timer · comments · stand-up export</text>
   <text class="muted sans" x="80" y="320" font-size="20">Vanilla JS · no backend · your data stays in the browser</text>
 
   <!-- Right: sketch of the app -->
@@ -48,10 +46,6 @@
     <text class="muted serif" x="32" y="46" font-size="15" font-style="italic">Wednesday, December 2</text>
     <text class="ink serif" x="32" y="80" font-size="28" font-weight="500">Good morning</text>
 
-    <!-- daily goal -->
-    <rect class="track" x="32" y="102" width="340" height="6" rx="3"/>
-    <rect class="ok" x="32" y="102" width="255" height="6" rx="3"/>
-    <text class="muted sans" x="388" y="110" font-size="13">6h of 8h</text>
 
     <!-- task 1: running -->
     <circle class="circle" cx="42" cy="146" r="9" stroke-width="1.6"/>

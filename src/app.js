@@ -3,15 +3,12 @@ import {
   addTask,
   activeTasksByDay,
   completeFromFocus,
-  decideGoal,
   deleteComment,
   deletedTasks,
   elapsedMs,
   exportPayload,
   getState,
-  goalStatus,
   historyDays,
-  markGoalReached,
   maybeResetDay,
   msUntilMidnight,
   pauseTimer,
@@ -141,125 +138,6 @@ function header() {
       <h1>${escapeHtml(title)}</h1>
     </header>
   `;
-}
-
-function goalPercent(status) {
-  if (!status.goalMs) return 0;
-  return Math.min(100, Math.round((status.trackedMs / status.goalMs) * 100));
-}
-
-function goalText(status) {
-  return t('goal.progress', { done: formatSpent(status.trackedMs), goal: formatSpent(status.goalMs) });
-}
-
-/** Progress toward the daily goal. Kept live by tick() through [data-goal]. */
-function goalProgress(status = goalStatus()) {
-  if (!status.enabled) return '';
-  const pct = goalPercent(status);
-  return `
-    <div class="goal ${status.met ? 'is-met' : ''}" data-goal role="progressbar" aria-label="${escapeHtml(t('goal.aria'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
-      <span class="goal-bar"><span class="goal-fill" style="width: ${pct}%"></span></span>
-      <span class="goal-text">${escapeHtml(goalText(status))}</span>
-    </div>`;
-}
-
-/** Shown on home only after choosing to keep going; dayLog resets at midnight, so this does too. */
-function goalBanner(status = goalStatus()) {
-  if (!status.enabled || !status.reachedAt || status.decision !== 'continue') return '';
-  return `
-    <p class="goal-banner" role="status">
-      <span class="goal-banner-icon" aria-hidden="true">${icons.check}</span>
-      ${escapeHtml(t('goal.banner', { goal: formatSpent(status.goalMs) }))}
-    </p>`;
-}
-
-let audioCtx = null;
-
-function unlockAudio() {
-  try {
-    audioCtx ??= new AudioContext();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-  } catch {
-    audioCtx = null;
-  }
-}
-
-/** Two soft sine notes; no audio file needed. */
-function chime() {
-  unlockAudio();
-  if (!audioCtx) return;
-  const start = audioCtx.currentTime;
-  [
-    [880, 0],
-    [1318.5, 0.18],
-  ].forEach(([frequency, delay]) => {
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.type = 'sine';
-    osc.frequency.value = frequency;
-    gain.gain.setValueAtTime(0.0001, start + delay);
-    gain.gain.exponentialRampToValueAtTime(0.22, start + delay + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + delay + 0.7);
-    osc.connect(gain).connect(audioCtx.destination);
-    osc.start(start + delay);
-    osc.stop(start + delay + 0.75);
-  });
-}
-
-/** Lives outside #app so re-renders never remove it. */
-function goalDialog() {
-  let dialog = document.getElementById('goal-dialog');
-  if (dialog) return dialog;
-  dialog = document.createElement('dialog');
-  dialog.id = 'goal-dialog';
-  dialog.className = 'goal-dialog';
-  dialog.addEventListener('click', (event) => {
-    const choice = event.target.closest('[data-goal-decision]')?.dataset.goalDecision;
-    if (choice) resolveGoal(choice);
-  });
-  // Escape means "not now": keep going, like the default button.
-  dialog.addEventListener('cancel', (event) => {
-    event.preventDefault();
-    resolveGoal('continue');
-  });
-  document.body.append(dialog);
-  return dialog;
-}
-
-function openGoalDialog(status) {
-  const dialog = goalDialog();
-  dialog.setAttribute('aria-labelledby', 'goal-dialog-title');
-  dialog.innerHTML = `
-    <div class="goal-dialog-icon" aria-hidden="true">${icons.check}</div>
-    <h2 id="goal-dialog-title">${escapeHtml(t('goal.reachedTitle'))}</h2>
-    <p>${escapeHtml(t('goal.reachedBody', { time: formatSpent(status.trackedMs) }))}</p>
-    <div class="goal-dialog-actions">
-      <button class="btn ghost" type="button" data-goal-decision="finish">${escapeHtml(t('goal.finish'))}</button>
-      <button class="btn" type="button" data-goal-decision="continue" autofocus>${escapeHtml(t('goal.continue'))}</button>
-    </div>`;
-  if (!dialog.open) dialog.showModal();
-}
-
-function resolveGoal(choice) {
-  const dialog = document.getElementById('goal-dialog');
-  if (dialog?.open) dialog.close();
-  decideGoal(choice);
-  if (choice === 'finish') {
-    pendingFocus = 'composer';
-    go('/');
-  }
-}
-
-function checkGoal(now = Date.now()) {
-  const status = goalStatus(now);
-  if (!status.met) return;
-  if (markGoalReached(now)) {
-    chime();
-    openGoalDialog(status);
-  } else if (!status.decision && !document.getElementById('goal-dialog')?.open) {
-    // Reloaded before choosing: ask again, without the sound.
-    openGoalDialog(status);
-  }
 }
 
 const openComments = new Set();
@@ -408,8 +286,6 @@ function renderHome() {
     <div class="shell">
       ${header()}
       ${nav('home')}
-      ${goalBanner()}
-      ${goalProgress()}
       <div class="days">${sections.join('')}</div>
     </div>
   `;
@@ -602,11 +478,6 @@ function renderSettings() {
             <small>${escapeHtml(t('settings.dailyResetHint'))}</small>
           </span>
         </label>
-        <label class="field">
-          <span>${escapeHtml(t('settings.goal'))}</span>
-          <input name="dailyGoalHours" type="number" min="0" max="24" step="0.5" inputmode="decimal" value="${Number(settings.dailyGoalHours) || 0}" />
-          <small>${escapeHtml(t('settings.goalHint'))}</small>
-        </label>
         <fieldset class="field">
           <legend>${escapeHtml(t('settings.theme'))}</legend>
           <div class="segmented" role="radiogroup" aria-label="${escapeHtml(t('settings.theme'))}">
@@ -680,7 +551,6 @@ function renderFocus(id) {
           <button class="btn ghost" type="button" data-action="pause" data-id="${task.id}">${escapeHtml(t('focus.pause'))}</button>
           <button class="btn" type="button" data-action="complete-focus" data-id="${task.id}">${escapeHtml(t('focus.done'))}</button>
         </div>
-        ${goalProgress()}
       </div>
       <section class="focus-notes" aria-label="${escapeHtml(t('focus.commentsAria'))}">
         <ul id="comment-list" class="focus-notes-list">${commentsHtml(task, now)}</ul>
@@ -1077,16 +947,9 @@ function onFocusOut(event) {
   }
 }
 
-function onGoalChange(event) {
-  if (event.target.name !== 'dailyGoalHours') return;
-  const hours = Math.max(0, Math.min(24, Number(event.target.value) || 0));
-  event.target.value = String(hours);
-  updateSettings({ dailyGoalHours: hours });
-}
-
 function onSettingsInput(event) {
   const form = event.target.closest('#settings-form');
-  if (!form || event.target.name === 'dailyGoalHours') return;
+  if (!form) return;
   const data = new FormData(form);
   const previousLocale = getState().settings.locale ?? 'system';
   const nextLocale = String(data.get('locale') ?? 'system');
@@ -1114,9 +977,6 @@ function handleDayChange() {
   const today = todayKey();
   if (today === renderedDay) return false;
   renderedDay = today;
-  // Yesterday's goal question no longer applies.
-  const dialog = document.getElementById('goal-dialog');
-  if (dialog?.open) dialog.close();
   const archived = maybeResetDay();
   const route = parseRoute().name;
   pendingFocus = 'composer';
@@ -1126,7 +986,7 @@ function handleDayChange() {
     else if (route === 'focus') go('/');
     else render();
   } else if (route !== 'focus' && route !== 'settings') {
-    // Without the daily reset, day groups shift and yesterday's goal banner must go.
+    // Without the daily reset, day groups shift.
     render();
   }
   return true;
@@ -1145,15 +1005,6 @@ function tick() {
     if (!task) return;
     el.textContent = formatDuration(elapsedMs(task, now));
   });
-  const status = goalStatus(now);
-  document.querySelectorAll('[data-goal]').forEach((el) => {
-    const pct = goalPercent(status);
-    el.classList.toggle('is-met', status.met);
-    el.setAttribute('aria-valuenow', String(pct));
-    el.querySelector('.goal-fill').style.width = `${pct}%`;
-    el.querySelector('.goal-text').textContent = goalText(status);
-  });
-  checkGoal(now);
 }
 
 function scheduleMidnightReset() {
@@ -1208,7 +1059,6 @@ export function mount() {
   app.addEventListener('keydown', onKeydown);
   window.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
-    if (document.getElementById('goal-dialog')?.open) return;
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
     if (parseRoute().name !== 'focus') return;
     const running = runningTask();
@@ -1220,10 +1070,6 @@ export function mount() {
   app.addEventListener('focusin', onFocusIn);
   app.addEventListener('focusout', onFocusOut);
   app.addEventListener('input', onSettingsInput);
-  app.addEventListener('change', onGoalChange);
-  // Browsers only allow sound after a user gesture; unlock it on the first one.
-  document.addEventListener('pointerdown', unlockAudio, { once: true });
-  document.addEventListener('keydown', unlockAudio, { once: true });
   window.setInterval(tick, 1000);
   let resizeFrame = 0;
   window.addEventListener('resize', () => {
@@ -1236,5 +1082,4 @@ export function mount() {
   if (running) location.hash = `/focus/${running.id}`;
   pendingFocus = 'composer';
   render();
-  checkGoal();
 }

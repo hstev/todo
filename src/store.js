@@ -37,55 +37,36 @@ function defaultState() {
       dailyReset: false,
       theme: 'system',
       locale: 'system',
-      dailyGoalHours: 0,
     },
     lastResetDate: todayKey(),
     tasks: [],
     archive: [],
-    dayLog: emptyDayLog(),
   };
-}
-
-function emptyDayLog(trackedMs = 0) {
-  return { date: todayKey(), trackedMs, goalReachedAt: null, goalDecision: null };
-}
-
-function startOfToday() {
-  return new Date().setHours(0, 0, 0, 0);
 }
 
 function loadRaw() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaultState();
-    const parsed = JSON.parse(raw);
-    const tasks = (Array.isArray(parsed.tasks) ? parsed.tasks : []).map(normalizeTask);
+    // dayLog and settings.dailyGoalHours belonged to the removed daily goal; drop them.
+    const { dayLog: _dayLog, ...parsed } = JSON.parse(raw);
+    const { dailyGoalHours: _goal, ...settings } = parsed.settings ?? {};
     return {
       ...defaultState(),
       ...parsed,
-      settings: { ...defaultState().settings, ...(parsed.settings ?? {}) },
-      tasks,
+      settings: { ...defaultState().settings, ...settings },
+      tasks: (Array.isArray(parsed.tasks) ? parsed.tasks : []).map(normalizeTask),
       archive: (Array.isArray(parsed.archive) ? parsed.archive : []).map((day) => ({
         ...day,
         tasks: (day.tasks ?? []).map(normalizeTask),
       })),
-      dayLog: parsed.dayLog?.date ? parsed.dayLog : seedDayLog(tasks),
     };
   } catch {
     return defaultState();
   }
 }
 
-/** Before dayLog existed: best guess is the time on tasks created today. */
-function seedDayLog(tasks) {
-  const today = todayKey();
-  const tracked = tasks
-    .filter((task) => todayKey(new Date(task.createdAt)) === today)
-    .reduce((sum, task) => sum + (task.timeSpentMs ?? 0), 0);
-  return emptyDayLog(tracked);
-}
-
-/** Pure: folds the running interval into timeSpentMs. Use stopTimer for real actions. */
+/** Pure: folds the running interval into timeSpentMs. */
 function settleTimer(task, now = Date.now()) {
   if (!task.timerStartedAt) return task;
   return {
@@ -97,26 +78,6 @@ function settleTimer(task, now = Date.now()) {
 }
 
 let state = loadRaw();
-
-/** dayLog only describes the current calendar day; it starts over after midnight. */
-function currentDayLog() {
-  // Reset in place: callers may hold a reference spread into the next state object.
-  if (!state.dayLog) state.dayLog = emptyDayLog();
-  else if (state.dayLog.date !== todayKey()) Object.assign(state.dayLog, emptyDayLog());
-  return state.dayLog;
-}
-
-function logTracked(from, to) {
-  const start = Math.max(from, startOfToday());
-  const log = currentDayLog();
-  if (to > start) log.trackedMs += to - start;
-}
-
-/** Settles a running timer and counts the part that fell on today. Mutates state.dayLog in place. */
-function stopTimer(task, now = Date.now()) {
-  if (task.timerStartedAt) logTracked(task.timerStartedAt, now);
-  return settleTimer(task, now);
-}
 const listeners = new Set();
 
 function persist() {
@@ -135,7 +96,7 @@ function archiveCurrentDay(fromDate) {
     {
       date: fromDate,
       archivedAt: Date.now(),
-      tasks: state.tasks.map((task) => stopTimer({ ...task })),
+      tasks: state.tasks.map((task) => settleTimer({ ...task })),
     },
   ];
   state.tasks = [];
@@ -208,7 +169,7 @@ export function toggleTask(id) {
     ...state,
     tasks: state.tasks.map((task) => {
       if (task.id !== id) return task;
-      const settled = stopTimer(task, now);
+      const settled = settleTimer(task, now);
       const completed = !settled.completed;
       return {
         ...settled,
@@ -228,7 +189,7 @@ export function softDelete(id) {
     tasks: state.tasks.map((task) => {
       if (task.id !== id) return task;
       return {
-        ...stopTimer(task, now),
+        ...settleTimer(task, now),
         deletedAt: now,
         updatedAt: now,
       };
@@ -266,7 +227,7 @@ export function startTimer(id) {
         if (task.timerStartedAt) return task;
         return { ...task, timerStartedAt: now, updatedAt: now };
       }
-      return stopTimer(task, now);
+      return settleTimer(task, now);
     }),
   };
   emit();
@@ -277,7 +238,7 @@ export function pauseTimer(id) {
   state = {
     ...state,
     tasks: state.tasks.map((task) =>
-      task.id === id ? stopTimer(task, now) : task,
+      task.id === id ? settleTimer(task, now) : task,
     ),
   };
   emit();
@@ -289,7 +250,7 @@ export function completeFromFocus(id) {
     ...state,
     tasks: state.tasks.map((task) => {
       if (task.id !== id) return task;
-      const settled = stopTimer(task, now);
+      const settled = settleTimer(task, now);
       return {
         ...settled,
         completed: true,
@@ -361,68 +322,10 @@ export function resetTasks() {
 }
 
 export function updateSettings(patch) {
-  const goalChanged =
-    'dailyGoalHours' in patch && patch.dailyGoalHours !== state.settings.dailyGoalHours;
   state = {
     ...state,
     settings: { ...state.settings, ...patch },
   };
-  if (goalChanged) {
-    // A new target is evaluated from scratch against today's tracked time.
-    const log = currentDayLog();
-    log.goalReachedAt = null;
-    log.goalDecision = null;
-  }
-  emit();
-}
-
-/** Time tracked today across every task, including the running timer. */
-export function trackedTodayMs(now = Date.now()) {
-  const log = currentDayLog();
-  const running = runningTask();
-  const live = running ? Math.max(0, now - Math.max(running.timerStartedAt, startOfToday())) : 0;
-  return log.trackedMs + live;
-}
-
-export function dailyGoalMs() {
-  const hours = Number(state.settings.dailyGoalHours) || 0;
-  return Math.max(0, Math.min(24, hours)) * 3_600_000;
-}
-
-export function goalStatus(now = Date.now()) {
-  const goalMs = dailyGoalMs();
-  const trackedMs = trackedTodayMs(now);
-  const log = currentDayLog();
-  return {
-    enabled: goalMs > 0,
-    goalMs,
-    trackedMs,
-    met: goalMs > 0 && trackedMs >= goalMs,
-    reachedAt: log.goalReachedAt,
-    decision: log.goalDecision,
-  };
-}
-
-/** Marks today's goal as reached once. Returns true the first time. */
-export function markGoalReached(now = Date.now()) {
-  const log = currentDayLog();
-  if (log.goalReachedAt) return false;
-  log.goalReachedAt = now;
-  persist();
-  return true;
-}
-
-/** 'continue' keeps the timer running; 'finish' pauses it and closes the day. */
-export function decideGoal(decision) {
-  const log = currentDayLog();
-  log.goalDecision = decision;
-  if (decision === 'finish') {
-    const running = runningTask();
-    if (running) {
-      pauseTimer(running.id);
-      return;
-    }
-  }
   emit();
 }
 
