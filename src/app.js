@@ -1,8 +1,11 @@
 import {
   addComment,
+  addDays,
   addTask,
   activeTasksByDay,
+  clearRepeat,
   completeFromFocus,
+  dayKeyOf,
   deleteComment,
   deletedTasks,
   elapsedMs,
@@ -17,11 +20,15 @@ import {
   renameTask,
   restoreTask,
   runningTask,
+  seriesOf,
+  setRepeat,
   softDelete,
   startTimer,
   subscribe,
+  taskDay,
   taskStatus,
   todayKey,
+  togglePin,
   toggleTask,
   updateComment,
   updateSettings,
@@ -34,6 +41,7 @@ import {
   formatClock,
   formatDuration,
   formatLongDate,
+  formatShortDate,
   formatSpent,
   greeting,
   relativeTime,
@@ -142,6 +150,8 @@ function header() {
 
 const openComments = new Set();
 const openTitles = new Set();
+/** Task id whose repeat editor is open on Home, if any. */
+let openRepeat = null;
 
 function dayLabel(date) {
   if (date === todayKey()) return t('day.today');
@@ -149,11 +159,31 @@ function dayLabel(date) {
   return formatArchiveDate(date);
 }
 
+function repeatLabel(series) {
+  const every = series.every === 1 ? t('repeat.daily') : t('repeat.everyN', { n: series.every });
+  return series.until ? `${every} · ${t('repeat.until', { date: formatShortDate(series.until) })}` : every;
+}
+
 function taskMeta(task, now) {
   const spent = elapsedMs(task, now);
-  const bits = [
-    `<span data-relative="${task.createdAt}">${relativeTime(task.createdAt, now)}</span>`,
-  ];
+  const bits = [];
+  if (task.pinned) {
+    bits.push(`<span class="tag pinned" role="img" aria-label="${escapeHtml(t('task.pinned'))}" title="${escapeHtml(t('task.pinned'))}">${icons.pin}</span>`);
+  }
+  if (task.carriedFrom && !task.completed) {
+    const created = dayKeyOf(task.createdAt);
+    bits.push(
+      `<span class="tag carried" title="${escapeHtml(t('task.carriedTitle', { date: formatArchiveDate(created) }))}">${escapeHtml(
+        t('task.carried', { date: formatShortDate(created) }),
+      )}</span>`,
+    );
+  } else {
+    bits.push(`<span data-relative="${task.createdAt}">${relativeTime(task.createdAt, now)}</span>`);
+  }
+  const series = seriesOf(task);
+  if (series) {
+    bits.push(`<span class="tag repeat" title="${escapeHtml(t('task.repeat'))}">${icons.repeat}${escapeHtml(repeatLabel(series))}</span>`);
+  }
   if (spent >= 1000) {
     bits.push(`<span class="tracked" data-elapsed="${task.id}">${formatDuration(spent)}</span>`);
   }
@@ -206,9 +236,54 @@ function rowComments(task, now) {
     </ul>`;
 }
 
-function taskRow(task, now) {
+function repeatEditor(task) {
+  if (openRepeat !== task.id) return '';
+  const series = seriesOf(task);
+  const start = taskDay(task);
+  const until = series?.until ?? addDays(start, 6);
+  const end = series?.until ? 'date' : 'never';
   return `
-    <li class="row ${task.completed ? 'is-done' : ''} ${openTitles.has(task.id) ? 'is-title-open' : ''}" data-id="${task.id}">
+    <form class="row-repeat" data-form="repeat">
+      <label class="repeat-line">
+        <span>${escapeHtml(t('repeat.every'))}</span>
+        <input type="number" name="every" min="1" max="365" value="${series?.every ?? 1}" inputmode="numeric" />
+        <span>${escapeHtml(t('repeat.days'))}</span>
+      </label>
+      <fieldset class="repeat-end">
+        <legend>${escapeHtml(t('repeat.ends'))}</legend>
+        <label class="repeat-line">
+          <input type="radio" name="end" value="never" ${end === 'never' ? 'checked' : ''} />
+          <span>${escapeHtml(t('repeat.never'))}</span>
+        </label>
+        <label class="repeat-line">
+          <input type="radio" name="end" value="count" />
+          <span>${escapeHtml(t('repeat.after'))}</span>
+          <input type="number" name="count" min="1" max="999" value="5" inputmode="numeric" data-end="count" />
+          <span>${escapeHtml(t('repeat.times'))}</span>
+        </label>
+        <label class="repeat-line">
+          <input type="radio" name="end" value="date" ${end === 'date' ? 'checked' : ''} />
+          <span>${escapeHtml(t('repeat.on'))}</span>
+          <input type="date" name="until" min="${start}" value="${until}" data-end="date" />
+        </label>
+      </fieldset>
+      <div class="repeat-buttons">
+        <button class="btn small" type="submit">${escapeHtml(t('repeat.save'))}</button>
+        ${
+          series
+            ? `<button class="btn ghost danger small" type="button" data-action="repeat-clear">${escapeHtml(t('repeat.remove'))}</button>`
+            : ''
+        }
+        <button class="text-btn" type="button" data-action="toggle-repeat">${escapeHtml(t('repeat.cancel'))}</button>
+      </div>
+    </form>`;
+}
+
+function taskRow(task, now) {
+  const pinLabel = task.pinned ? t('task.unpin') : t('task.pin');
+  const repeating = Boolean(seriesOf(task));
+  return `
+    <li class="row ${task.completed ? 'is-done' : ''} ${task.pinned ? 'is-pinned' : ''} ${task.carriedFrom && !task.completed ? 'is-carried' : ''} ${openTitles.has(task.id) ? 'is-title-open' : ''}" data-id="${task.id}">
       <button class="check" type="button" data-action="toggle" aria-label="${
         task.completed ? escapeHtml(t('task.markOpen')) : escapeHtml(t('task.markDone'))
       }">
@@ -230,12 +305,19 @@ function taskRow(task, now) {
                 ${icons.play}
               </button>`
         }
+        <button class="icon-btn ${task.pinned ? 'is-on' : ''}" type="button" data-action="pin" aria-pressed="${task.pinned}" aria-label="${escapeHtml(pinLabel)}" title="${escapeHtml(pinLabel)}">
+          ${icons.pin}
+        </button>
+        <button class="icon-btn ${repeating || openRepeat === task.id ? 'is-on' : ''}" type="button" data-action="toggle-repeat" aria-expanded="${openRepeat === task.id}" aria-label="${escapeHtml(t('task.repeat'))}" title="${escapeHtml(t('task.repeat'))}">
+          ${icons.repeat}
+        </button>
         <button class="icon-btn danger" type="button" data-action="delete" aria-label="${escapeHtml(t('task.delete'))}">
           ${icons.trash}
         </button>
       </div>
       ${rowFullTitle(task)}
       ${rowComments(task, now)}
+      ${repeatEditor(task)}
     </li>
   `;
 }
@@ -270,7 +352,15 @@ function renderHome() {
       />
     </li>`;
   const sections = days.map((day) => {
-    const open = day.tasks.filter((task) => !task.completed);
+    // Pinned first, then what was carried over (oldest first), then the rest in order.
+    const rank = (task) => (task.pinned ? 0 : task.carriedFrom ? 1 : 2);
+    const open = day.tasks
+      .filter((task) => !task.completed)
+      .sort(
+        (a, b) =>
+          rank(a) - rank(b) ||
+          (rank(a) === 1 ? a.createdAt - b.createdAt : 0),
+      );
     const done = day.tasks.filter((task) => task.completed);
     return `
       <section class="day">
@@ -417,6 +507,7 @@ function renderData() {
                           <span class="journal-title">${escapeHtml(task.title)}</span>
                           <span class="journal-meta">
                             ${formatClock(task.createdAt)}
+                            ${task.carriedFrom ? ` · ${escapeHtml(t('task.carried', { date: formatShortDate(dayKeyOf(task.createdAt)) }))}` : ''}
                             ${elapsedMs(task) >= 1000 ? ` · ${formatDuration(elapsedMs(task))}` : ''}
                           </span>
                           ${
@@ -478,6 +569,13 @@ function renderSettings() {
             <small>${escapeHtml(t('settings.dailyResetHint'))}</small>
           </span>
         </label>
+        <label class="switch">
+          <input name="carryOver" type="checkbox" ${settings.carryOver ? 'checked' : ''} />
+          <span>
+            <strong>${escapeHtml(t('settings.carryOver'))}</strong>
+            <small>${escapeHtml(t('settings.carryOverHint'))}</small>
+          </span>
+        </label>
         <fieldset class="field">
           <legend>${escapeHtml(t('settings.theme'))}</legend>
           <div class="segmented" role="radiogroup" aria-label="${escapeHtml(t('settings.theme'))}">
@@ -532,6 +630,32 @@ function commentsHtml(task, now = Date.now()) {
     .join('');
 }
 
+/** Starting type size for the focus title; fitFocusTitle() shrinks it further if needed. */
+function focusTitleSize(title) {
+  const length = title.length;
+  if (length <= 40) return 'm';
+  if (length <= 90) return 'l';
+  if (length <= 180) return 'xl';
+  return 'xxl';
+}
+
+const FOCUS_TITLE_MIN_PX = 14;
+
+/**
+ * Shrinks the focus title until it fits the room the timer and buttons leave.
+ * Past the minimum size the title scrolls on its own (see .focus h1).
+ */
+function fitFocusTitle() {
+  const title = document.querySelector('.focus-stage h1');
+  if (!title) return;
+  title.style.fontSize = '';
+  let size = parseFloat(getComputedStyle(title).fontSize);
+  while (title.scrollHeight > title.clientHeight + 1 && size > FOCUS_TITLE_MIN_PX) {
+    size = Math.max(FOCUS_TITLE_MIN_PX, size * 0.9);
+    title.style.fontSize = `${size}px`;
+  }
+}
+
 function renderFocus(id) {
   const task = getState().tasks.find((item) => item.id === id && !item.deletedAt);
   if (!task) {
@@ -546,7 +670,7 @@ function renderFocus(id) {
       </button>
       <div class="focus-stage">
         <p class="focus-time" data-elapsed="${task.id}">${formatDuration(elapsedMs(task, now))}</p>
-        <h1>${escapeHtml(task.title)}</h1>
+        <h1 data-size="${focusTitleSize(task.title)}">${escapeHtml(task.title)}</h1>
         <div class="focus-actions">
           <button class="btn ghost" type="button" data-action="pause" data-id="${task.id}">${escapeHtml(t('focus.pause'))}</button>
           <button class="btn" type="button" data-action="complete-focus" data-id="${task.id}">${escapeHtml(t('focus.done'))}</button>
@@ -588,6 +712,8 @@ function syncFocusComments(taskId) {
   list.innerHTML = commentsHtml(task);
   if (keepBottom) list.scrollTop = list.scrollHeight;
   pendingCommentScroll = null;
+  // The notes panel may have grown and taken room from the title.
+  fitFocusTitle();
 }
 
 function beginCommentEdit(row) {
@@ -662,6 +788,7 @@ function render() {
     markTruncatedTitles();
     restoreFocus();
   }
+  if (route.name === 'focus') fitFocusTitle();
 }
 
 function downloadExport() {
@@ -845,6 +972,18 @@ function onClick(event) {
     else openTitles.add(id);
     pendingFocus = { task: id, target: 'title' };
     render();
+  } else if (action === 'pin') {
+    pendingFocus = { task: id, target: 'check' };
+    togglePin(id);
+  } else if (action === 'toggle-repeat') {
+    openRepeat = openRepeat === id ? null : id;
+    pendingFocus = openRepeat ? null : { task: id, target: 'check' };
+    render();
+    if (openRepeat) document.querySelector(`[data-id="${id}"] .row-repeat input[name="every"]`)?.focus();
+  } else if (action === 'repeat-clear') {
+    openRepeat = null;
+    pendingFocus = { task: id, target: 'check' };
+    clearRepeat(id);
   } else if (action === 'toggle-comments') {
     if (openComments.has(id)) openComments.delete(id);
     else openComments.add(id);
@@ -925,8 +1064,27 @@ function onKeydown(event) {
   }
 }
 
+function saveRepeat(form) {
+  const id = form.closest('[data-id]')?.dataset.id;
+  if (!id) return;
+  const data = new FormData(form);
+  const end = data.get('end');
+  openRepeat = null;
+  pendingFocus = { task: id, target: 'check' };
+  setRepeat(id, {
+    every: data.get('every'),
+    count: end === 'count' ? data.get('count') : null,
+    until: end === 'date' ? String(data.get('until') || '') || null : null,
+  });
+}
+
 function onFocusIn(event) {
   const target = event.target;
+  // Typing a count or a date picks that way of ending the repetition.
+  if (target instanceof HTMLInputElement && target.dataset.end) {
+    const radio = target.form?.querySelector(`input[name="end"][value="${target.dataset.end}"]`);
+    if (radio) radio.checked = true;
+  }
   if (target instanceof HTMLInputElement && target.dataset.role === 'title') {
     pendingFocus = null;
   }
@@ -956,6 +1114,7 @@ function onSettingsInput(event) {
   updateSettings({
     name: String(data.get('name') ?? ''),
     dailyReset: data.get('dailyReset') === 'on',
+    carryOver: data.get('carryOver') === 'on',
     theme: String(data.get('theme') ?? 'system'),
     locale: nextLocale,
   });
@@ -1036,6 +1195,7 @@ export function mount() {
   });
   window.addEventListener('hashchange', () => {
     disarmPurge();
+    openRepeat = null;
     pendingFocus = parseRoute().name === 'home' ? 'composer' : null;
     render();
   });
@@ -1045,6 +1205,10 @@ export function mount() {
   });
   app.addEventListener('submit', (event) => {
     event.preventDefault();
+    if (event.target.dataset.form === 'repeat') {
+      saveRepeat(event.target);
+      return;
+    }
     if (!event.target.classList.contains('comment-composer')) return;
     const input = document.getElementById('comment-input');
     const taskId = document.querySelector('.focus')?.dataset.id;
@@ -1074,7 +1238,10 @@ export function mount() {
   let resizeFrame = 0;
   window.addEventListener('resize', () => {
     cancelAnimationFrame(resizeFrame);
-    resizeFrame = requestAnimationFrame(markTruncatedTitles);
+    resizeFrame = requestAnimationFrame(() => {
+      markTruncatedTitles();
+      fitFocusTitle();
+    });
   });
   scheduleMidnightReset();
 

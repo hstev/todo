@@ -41,15 +41,16 @@ Keep domain logic in `store.js`. Keep rendering and DOM events in `app.js`. Do n
 Storage key: `hstev-todo:v1`. Do not rename it or change the persisted shape without a migration that still reads the current key.
 
 ```
-settings: { name, dailyReset, theme, locale }
+settings: { name, dailyReset, carryOver, theme, locale }
 lastResetDate: "YYYY-MM-DD"
 tasks: Task[]          // today, including soft-deleted
 archive: { date, archivedAt, tasks }[]
+series: { id, title, every, start, until, lastSpawned }[]   // repeating tasks
 ```
 
 `loadRaw` fills defaults for missing fields and drops `dayLog` and `settings.dailyGoalHours`, left over from the removed daily goal.
 
-A task has `id`, `title`, `completed`, timestamps (`createdAt`, `updatedAt`, `completedAt`, `deletedAt`), `timeSpentMs`, `timerStartedAt`, and `comments[]`. Comments are `{ id, text, createdAt, updatedAt }` (max 280 chars in the UI).
+A task has `id`, `title`, `completed`, timestamps (`createdAt`, `updatedAt`, `completedAt`, `deletedAt`), `timeSpentMs`, `timerStartedAt`, `comments[]`, `day` (the day it belongs to; older tasks without it fall back to the day of `createdAt`, see `taskDay`), `carriedFrom` (original day once carried over), `pinned` and `seriesId`. `loadRaw` fills these with defaults. Comments are `{ id, text, createdAt, updatedAt }` (max 280 chars in the UI).
 
 Invariants:
 
@@ -61,20 +62,23 @@ Invariants:
 - `dailyReset` defaults to off for new installs (saved settings keep their value).
 - If `dailyReset` is on and the calendar day changed, archive today (settle timers) and start empty. This runs on load and through `handleDayChange()` in `app.js`, which `tick()` polls every second (plus `visibilitychange` and a midnight timeout). Do not rely on the timeout alone: browsers fire it hours late after sleep or in background tabs. `handleDayChange()` also re-renders when the reset is off, so day groups update.
 - Stopping a timer folds the running interval into `timeSpentMs` through `settleTimer` (pure; also used by export).
-- If `dailyReset` is off, tasks stay in `tasks` across days. Home and Data group them by the local day of `createdAt` (`activeTasksByDay`, `historyDays` in `store.js`); archived days keep their `date`.
+- If `dailyReset` is off, tasks stay in `tasks` across days. Home and Data group them by `taskDay(task)` (`activeTasksByDay`, `historyDays` in `store.js`); archived days keep their `date`.
+- `maybeResetDay()` runs `rollOver()` on every load and day change (idempotent): it drops ended series, moves carried tasks to today (`day = today`, `carriedFrom` keeps the first day) and creates today's repeat occurrences. With `dailyReset` on, carried tasks are not archived.
+- `shouldCarry`: never deleted or completed tasks; pinned tasks always; others only with `carryOver` (default on). Occurrences of a live series never carry (the next occurrence replaces them); once the series ends or is stopped, only its newest occurrence does.
+- A series repeats every `every` days from `start` until `until` (inclusive, or forever). A count end is stored as an `until` date. Renaming an occurrence renames the series. `clearRepeat` removes the series but leaves `seriesId` on existing tasks. `resetTasks` also clears `series`.
 
 ## UI
 
 Hash routes: `#/`, `#/focus/:id`, `#/deleted`, `#/data`, `#/settings`. The old Spanish paths (`#/foco/:id`, `#/eliminados`, `#/datos`, `#/ajustes`) are rewritten in place by `upgradeLegacyHash()`; keep that map so saved links keep working.
 
-A running timer always redirects to focus. Escape on the focus screen pauses and returns home.
+A running timer always redirects to focus. Escape on the focus screen pauses and returns home. The focus title must never push the timer or buttons off screen: it starts at a size picked by length (`focusTitleSize`), `fitFocusTitle()` shrinks it to the free room (after render, resize and comment updates), and below 14px it scrolls on its own.
 
 Render by replacing `#app` innerHTML, except:
 
 - Settings: applying theme/locale must not wipe the form.
 - Focus: comment list updates in place so the composer and scroll position survive.
 
-Home shows a day heading per group only when there is more than one day. Tasks with comments get a toggle that expands them read-only in the row (no timer needed); editing comments stays in focus. An eye toggle shows the full title under the row; it only appears when the title input is cut off (`markTruncatedTitles()` after render and on resize) or is already open.
+Home shows a day heading per group only when there is more than one day. Open tasks sort pinned first, then carried (oldest first), then the rest; carried ones show "since {date}" instead of the relative time. Each row has pin and repeat buttons; repeat opens an inline editor (`repeatEditor`, every N days; ends never / after N times / on a date). Tasks with comments get a toggle that expands them read-only in the row (no timer needed); editing comments stays in focus. An eye toggle shows the full title under the row; it only appears when the title input is cut off (`markTruncatedTitles()` after render and on resize) or is already open.
 
 Event delegation via `data-action`. Always `escapeHtml` user text. Prefer CSS variables already in `style.css` (`--bg`, `--ink`, `--accent`, …) and `[data-theme]`.
 

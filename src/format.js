@@ -68,6 +68,16 @@ export function formatArchiveDate(key) {
   }).format(new Date(year, month - 1, day));
 }
 
+/** "Mon, Dec 8" style label for a "YYYY-MM-DD" key. */
+export function formatShortDate(key) {
+  const [year, month, day] = key.split('-').map(Number);
+  return new Intl.DateTimeFormat(localeTag(), {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  }).format(new Date(year, month - 1, day));
+}
+
 export function greeting(date = new Date()) {
   const hour = date.getHours();
   if (hour < 6 || hour >= 20) return t('home.greetingEvening');
