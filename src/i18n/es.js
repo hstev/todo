@@ -30,6 +30,8 @@ export default {
     carried: 'desde {date}',
     carriedTitle: 'Sin terminar, creada el {date}',
     repeat: 'Repetir',
+    move: 'Mover',
+    moveHint: 'Arrastra para ordenar (o Alt + flechas)',
   },
   repeat: {
     every: 'Cada',
@@ -77,6 +79,8 @@ export default {
     statTime: 'Tiempo',
     statDays: 'Días',
     empty: 'Aún no hay tareas para mostrar.',
+    purgeDay: 'Borrar este día',
+    purgeDayConfirm: '¿Borrar el día? Toca otra vez',
   },
   settings: {
     kicker: 'Preferencias locales',

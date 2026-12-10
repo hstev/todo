@@ -59,6 +59,8 @@ Invariants:
 - `#/deleted` can also delete permanently (`purgeTask`, `purgeDeleted`: only soft-deleted tasks in `tasks`; archive stays). No dialog either: the button arms on the first click and acts on the second; it disarms after 4 s or on navigation.
 - Empty titles are ignored. Trim before save.
 - `resetTasks` clears today + deleted; archive stays.
+- `purgeDay(date)` permanently removes one past day (archive entries for that date and live tasks whose `taskDay` is that date). Never today. Data offers it per day with the same two-click arming as `#/deleted`.
+- The order of `tasks` is the display order. `moveTask` (drag & drop) reorders it; `togglePin` moves a newly pinned task to the top; `rollOver` puts pinned and just-carried tasks first when it carries something.
 - `dailyReset` defaults to off for new installs (saved settings keep their value).
 - If `dailyReset` is on and the calendar day changed, archive today (settle timers) and start empty. This runs on load and through `handleDayChange()` in `app.js`, which `tick()` polls every second (plus `visibilitychange` and a midnight timeout). Do not rely on the timeout alone: browsers fire it hours late after sleep or in background tabs. `handleDayChange()` also re-renders when the reset is off, so day groups update.
 - Stopping a timer folds the running interval into `timeSpentMs` through `settleTimer` (pure; also used by export).
@@ -78,7 +80,9 @@ Render by replacing `#app` innerHTML, except:
 - Settings: applying theme/locale must not wipe the form.
 - Focus: comment list updates in place so the composer and scroll position survive.
 
-Home shows a day heading per group only when there is more than one day. Open tasks sort pinned first, then carried (oldest first), then the rest; carried ones show "since {date}" instead of the relative time. Each row has pin and repeat buttons; repeat opens an inline editor (`repeatEditor`, every N days; ends never / after N times / on a date). Tasks with comments get a toggle that expands them read-only in the row (no timer needed); editing comments stays in focus. An eye toggle shows the full title under the row; it only appears when the title input is cut off (`markTruncatedTitles()` after render and on resize) or is already open.
+The nav hides Deleted when it is empty and Data when there is no task at all (`hasHistory`), unless that page is the open one. `#/deleted` with an empty trash (after restoring or purging the last task, or opened directly) redirects to `#/`.
+
+Home shows a day heading per group only when there is more than one day. Open tasks follow the stored order, done tasks go below; carried ones show "since {date}" instead of the relative time. Row options (drag handle, play, pin, repeat, delete) sit in the same cell as the date info (`.meta-swap`) and replace it on hover or focus, on touch screens too. Drag uses pointer events on the handle (mouse and touch) within one day's list; Alt + ArrowUp/ArrowDown on the handle moves one place. The repeat button opens an inline editor (`repeatEditor`, every N days; ends never / after N times / on a date). Tasks with comments get a toggle that expands them read-only in the row (no timer needed); editing comments stays in focus. An eye toggle shows the full title under the row; it only appears when the title input is cut off (`markTruncatedTitles()` after render and on resize) or is already open.
 
 Event delegation via `data-action`. Always `escapeHtml` user text. Prefer CSS variables already in `style.css` (`--bg`, `--ink`, `--accent`, …) and `[data-theme]`.
 

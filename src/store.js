@@ -170,12 +170,19 @@ function pruneSeries(today) {
 /** Moves carried tasks to today and creates today's repeat occurrences. Idempotent. */
 function rollOver(today) {
   let changed = false;
+  const carried = new Set();
   state.tasks = state.tasks.map((task) => {
     const day = taskDay(task);
     if (day >= today || !shouldCarry(task)) return task;
     changed = true;
+    carried.add(task.id);
     return { ...task, day: today, carriedFrom: task.carriedFrom ?? day };
   });
+  if (carried.size) {
+    // The list order is the display order: pinned first, then what was carried over.
+    const rank = (task) => (task.pinned && !task.completed ? 0 : carried.has(task.id) ? 1 : 2);
+    state.tasks = state.tasks.slice().sort((a, b) => rank(a) - rank(b));
+  }
   const spawned = [];
   state.series = state.series.map((series) => {
     if (series.lastSpawned >= today || !occursOn(series, today)) return series;
@@ -279,7 +286,49 @@ export function renameTask(id, title, notify = true) {
 export function togglePin(id) {
   const current = state.tasks.find((task) => task.id === id);
   if (!current) return;
-  updateTask(id, { pinned: !current.pinned });
+  const pinned = !current.pinned;
+  const updated = { ...current, pinned, updatedAt: Date.now() };
+  const rest = state.tasks.filter((task) => task.id !== id);
+  // Pinning moves the task to the top; unpinning leaves it where it is.
+  state = {
+    ...state,
+    tasks: pinned ? [updated, ...rest] : state.tasks.map((task) => (task.id === id ? updated : task)),
+  };
+  emit();
+}
+
+/** Manual reorder: puts task `id` right before (or after) task `targetId`. */
+export function moveTask(id, targetId, after = false) {
+  if (id === targetId) return;
+  const moving = state.tasks.find((task) => task.id === id);
+  if (!moving) return;
+  const rest = state.tasks.filter((task) => task.id !== id);
+  const index = rest.findIndex((task) => task.id === targetId);
+  if (index < 0) return;
+  const at = after ? index + 1 : index;
+  const tasks = [...rest.slice(0, at), moving, ...rest.slice(at)];
+  if (tasks.every((task, i) => task === state.tasks[i])) return;
+  state = { ...state, tasks };
+  emit();
+}
+
+/**
+ * Permanently removes one day: its archived entries and the live tasks that belong
+ * to it (deleted ones included). Today is never removed this way.
+ */
+export function purgeDay(date) {
+  if (date === todayKey()) return;
+  state = {
+    ...state,
+    archive: state.archive.filter((day) => day.date !== date),
+    tasks: state.tasks.filter((task) => taskDay(task) !== date),
+  };
+  emit();
+}
+
+/** Whether there is anything to show in Data: live, deleted or archived tasks. */
+export function hasHistory() {
+  return state.tasks.length > 0 || state.archive.some((day) => day.tasks?.length);
 }
 
 export function seriesOf(task) {

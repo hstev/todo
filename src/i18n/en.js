@@ -30,6 +30,8 @@ export default {
     carried: 'since {date}',
     carriedTitle: 'Not done yet, created on {date}',
     repeat: 'Repeat',
+    move: 'Move',
+    moveHint: 'Drag to reorder (or Alt + arrows)',
   },
   repeat: {
     every: 'Every',
@@ -77,6 +79,8 @@ export default {
     statTime: 'Time',
     statDays: 'Days',
     empty: 'No tasks to show yet.',
+    purgeDay: 'Delete this day',
+    purgeDayConfirm: 'Delete the day? Tap again',
   },
   settings: {
     kicker: 'Local preferences',

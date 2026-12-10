@@ -364,8 +364,14 @@ h1 {
   font-size: 0.9rem;
 }
 
-.day-count {
+.day-end {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.day-count {
   color: var(--muted);
   font-size: 0.78rem;
   font-variant-numeric: tabular-nums;
@@ -466,6 +472,66 @@ h1 {
 
 .icon-btn.is-on {
   color: var(--accent);
+}
+
+/* Date/time info and the row options share one spot: options replace the info on hover or focus. */
+.meta-swap {
+  display: grid;
+  justify-items: end;
+  align-items: center;
+}
+
+.meta-info,
+.meta-swap > .actions {
+  grid-area: 1 / 1;
+}
+
+.meta-info {
+  display: flex;
+  gap: 0.28rem;
+  align-items: center;
+  transition: opacity 0.15s ease;
+}
+
+.row:hover .meta-info,
+.row:focus-within .meta-info,
+.row.is-dragging .meta-info {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.row.is-dragging .meta-swap > .actions {
+  opacity: 1;
+}
+
+.drag-handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.row.is-dragging {
+  position: relative;
+  z-index: 2;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  opacity: 0.92;
+}
+
+.row.is-dragging .drag-handle {
+  cursor: grabbing;
+}
+
+.row.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.row.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+/* Home rows have no separate actions column: options live inside the meta cell. */
+.task-meta {
+  grid-column: 3 / -1;
 }
 
 .row-repeat {
@@ -991,7 +1057,7 @@ fieldset.field {
 }
 
 @media (hover: none) {
-  .actions {
+  .actions.always {
     opacity: 1;
     pointer-events: auto;
   }

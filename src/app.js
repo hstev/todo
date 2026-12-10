@@ -12,9 +12,12 @@ import {
   exportPayload,
   getState,
   historyDays,
+  hasHistory,
   maybeResetDay,
+  moveTask,
   msUntilMidnight,
   pauseTimer,
+  purgeDay,
   purgeDeleted,
   purgeTask,
   renameTask,
@@ -104,12 +107,13 @@ function applyTheme(theme) {
 
 function nav(active) {
   const deletedCount = deletedTasks().length;
+  // Deleted and Data only show up when they have something (or are the open page).
   const items = [
     ['/', t('nav.today'), active === 'home'],
-    ['/deleted', t('nav.deleted'), active === 'deleted', deletedCount],
-    ['/data', t('nav.data'), active === 'data'],
+    (deletedCount || active === 'deleted') && ['/deleted', t('nav.deleted'), active === 'deleted', deletedCount],
+    (hasHistory() || active === 'data') && ['/data', t('nav.data'), active === 'data'],
     ['/settings', t('nav.settings'), active === 'settings'],
-  ];
+  ].filter(Boolean);
   return `
     <nav class="nav" aria-label="${escapeHtml(t('nav.aria'))}">
       ${items
@@ -204,7 +208,7 @@ function taskMeta(task, now) {
         ${icons.comment}<span>${count}</span>
       </button>`);
   }
-  return `${bits.join('<span class="dot" aria-hidden="true">·</span>')}${toggles.join('')}`;
+  return { info: bits.join('<span class="dot" aria-hidden="true">·</span>'), toggles: toggles.join('') };
 }
 
 function rowFullTitle(task) {
@@ -282,6 +286,7 @@ function repeatEditor(task) {
 function taskRow(task, now) {
   const pinLabel = task.pinned ? t('task.unpin') : t('task.pin');
   const repeating = Boolean(seriesOf(task));
+  const meta = taskMeta(task, now);
   return `
     <li class="row ${task.completed ? 'is-done' : ''} ${task.pinned ? 'is-pinned' : ''} ${task.carriedFrom && !task.completed ? 'is-carried' : ''} ${openTitles.has(task.id) ? 'is-title-open' : ''}" data-id="${task.id}">
       <button class="check" type="button" data-action="toggle" aria-label="${
@@ -296,8 +301,13 @@ function taskRow(task, now) {
         aria-label="${escapeHtml(t('task.titleAria'))}"
         autocomplete="off"
       />
-      <div class="meta">${taskMeta(task, now)}</div>
-      <div class="actions">
+      <div class="meta task-meta">
+        <div class="meta-swap">
+          <span class="meta-info">${meta.info}</span>
+          <div class="actions">
+        <button class="icon-btn drag-handle" type="button" data-drag aria-label="${escapeHtml(t('task.move'))}" title="${escapeHtml(t('task.moveHint'))}">
+          ${icons.grip}
+        </button>
         ${
           task.completed
             ? ''
@@ -314,15 +324,29 @@ function taskRow(task, now) {
         <button class="icon-btn danger" type="button" data-action="delete" aria-label="${escapeHtml(t('task.delete'))}">
           ${icons.trash}
         </button>
+          </div>
+        </div>
+        ${meta.toggles}
       </div>
+      ${repeatEditor(task)}
       ${rowFullTitle(task)}
       ${rowComments(task, now)}
-      ${repeatEditor(task)}
     </li>
   `;
 }
 
-function dayHeading(day, { withCount = true } = {}) {
+/** Two-click permanent delete of a past day in Data (same arming as #/deleted). */
+function purgeDayButton(date) {
+  const armed = armedPurge === `day:${date}`;
+  const label = armed ? t('data.purgeDayConfirm') : t('data.purgeDay');
+  return armed
+    ? `<button class="btn ghost danger purge-confirm" type="button" data-action="purge-day" data-date="${date}">${escapeHtml(label)}</button>`
+    : `<button class="icon-btn danger day-purge" type="button" data-action="purge-day" data-date="${date}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">
+        ${icons.trash}
+      </button>`;
+}
+
+function dayHeading(day, { withCount = true, purge = false } = {}) {
   const label = dayLabel(day.date);
   const named = day.date === todayKey() || day.date === yesterdayKey();
   const done = day.tasks.filter((task) => task.completed && !task.deletedAt).length;
@@ -331,7 +355,10 @@ function dayHeading(day, { withCount = true } = {}) {
     <h2 class="day-head">
       <span class="day-name">${escapeHtml(label)}</span>
       ${named ? `<span class="day-date">${escapeHtml(formatArchiveDate(day.date))}</span>` : ''}
-      ${withCount && total ? `<span class="day-count">${done}/${total}</span>` : ''}
+      <span class="day-end">
+        ${withCount && total ? `<span class="day-count">${done}/${total}</span>` : ''}
+        ${purge ? purgeDayButton(day.date) : ''}
+      </span>
     </h2>`;
 }
 
@@ -352,15 +379,8 @@ function renderHome() {
       />
     </li>`;
   const sections = days.map((day) => {
-    // Pinned first, then what was carried over (oldest first), then the rest in order.
-    const rank = (task) => (task.pinned ? 0 : task.carriedFrom ? 1 : 2);
-    const open = day.tasks
-      .filter((task) => !task.completed)
-      .sort(
-        (a, b) =>
-          rank(a) - rank(b) ||
-          (rank(a) === 1 ? a.createdAt - b.createdAt : 0),
-      );
+    // List order is the stored order (drag & drop); done tasks go below.
+    const open = day.tasks.filter((task) => !task.completed);
     const done = day.tasks.filter((task) => task.completed);
     return `
       <section class="day">
@@ -390,7 +410,7 @@ function armPurge(target) {
   window.clearTimeout(armedPurgeTimer);
   armedPurgeTimer = window.setTimeout(() => {
     armedPurge = null;
-    if (parseRoute().name === 'deleted') render();
+    if (['deleted', 'data'].includes(parseRoute().name)) render();
   }, 4000);
   render();
 }
@@ -495,7 +515,7 @@ function renderData() {
           .map(
             (day) => `
               <section>
-                ${dayHeading(day)}
+                ${dayHeading(day, { purge: !day.isToday })}
                 <ul>
                   ${day.tasks
                     .map((task) => {
@@ -753,6 +773,11 @@ function restoreFocus() {
       .querySelector(`[data-id="${pendingFocus.task}"] .comment-toggle`)
       ?.focus({ preventScroll: true });
   }
+  if (pendingFocus?.task && pendingFocus.target === 'drag') {
+    document
+      .querySelector(`[data-id="${pendingFocus.task}"] [data-drag]`)
+      ?.focus({ preventScroll: true });
+  }
   if (pendingFocus?.task && pendingFocus.target === 'title') {
     document
       .querySelector(`[data-id="${pendingFocus.task}"] .title-toggle`)
@@ -771,6 +796,14 @@ function render() {
   const running = runningTask();
   if (running && route.name !== 'focus') {
     go(`/focus/${running.id}`);
+    return;
+  }
+
+  // An empty trash has no page of its own (its tab is hidden too): back to Today.
+  if (route.name === 'deleted' && !deletedTasks().length) {
+    disarmPurge();
+    pendingFocus = 'composer';
+    go('/');
     return;
   }
 
@@ -945,6 +978,14 @@ function onClick(event) {
     } else {
       armPurge(id);
     }
+  } else if (action === 'purge-day') {
+    const key = `day:${actionEl.dataset.date}`;
+    if (armedPurge === key) {
+      disarmPurge();
+      purgeDay(actionEl.dataset.date);
+    } else {
+      armPurge(key);
+    }
   } else if (action === 'purge-all') {
     if (armedPurge === 'all') {
       disarmPurge();
@@ -1006,7 +1047,74 @@ function onClick(event) {
   }
 }
 
+/** Pointer drag state while a task row is being moved by its handle. */
+let drag = null;
+
+function clearDropMarks(list) {
+  list.querySelectorAll('.drop-before, .drop-after').forEach((el) => {
+    el.classList.remove('drop-before', 'drop-after');
+  });
+}
+
+function onDragStart(event) {
+  const handle = event.target.closest('[data-drag]');
+  if (!handle || event.button > 0) return;
+  const row = handle.closest('.row[data-id]');
+  if (!row) return;
+  event.preventDefault();
+  handle.setPointerCapture(event.pointerId);
+  drag = { id: row.dataset.id, row, list: row.parentElement, startY: event.clientY, target: null, after: false };
+  row.classList.add('is-dragging');
+}
+
+function onDragMove(event) {
+  if (!drag) return;
+  drag.row.style.transform = `translateY(${event.clientY - drag.startY}px)`;
+  const rows = [...drag.list.querySelectorAll('.row[data-id]')].filter((row) => row !== drag.row);
+  clearDropMarks(drag.list);
+  drag.target = null;
+  for (const row of rows) {
+    const rect = row.getBoundingClientRect();
+    if (event.clientY < rect.top + rect.height / 2) {
+      drag.target = row;
+      drag.after = false;
+      break;
+    }
+  }
+  if (!drag.target && rows.length) {
+    drag.target = rows[rows.length - 1];
+    drag.after = true;
+  }
+  drag.target?.classList.add(drag.after ? 'drop-after' : 'drop-before');
+}
+
+function onDragEnd(event) {
+  if (!drag) return;
+  const { id, row, list, target, after } = drag;
+  drag = null;
+  row.classList.remove('is-dragging');
+  row.style.transform = '';
+  clearDropMarks(list);
+  if (event.type === 'pointercancel' || !target) return;
+  pendingFocus = null;
+  moveTask(id, target.dataset.id, after);
+}
+
+/** Alt + ArrowUp/ArrowDown on the drag handle moves the task one place. */
+function onHandleKeydown(event) {
+  const handle = event.target.closest?.('[data-drag]');
+  if (!handle || !event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return false;
+  event.preventDefault();
+  const row = handle.closest('.row[data-id]');
+  const sibling = event.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+  if (!sibling?.dataset.id) return true;
+  pendingFocus = { task: row.dataset.id, target: 'drag' };
+  moveTask(row.dataset.id, sibling.dataset.id, event.key === 'ArrowDown');
+  return true;
+}
+
 function onKeydown(event) {
+  if (onHandleKeydown(event)) return;
   const target = event.target;
   if (!(target instanceof HTMLInputElement)) return;
 
@@ -1222,6 +1330,10 @@ export function mount() {
     }
   });
   app.addEventListener('click', onClick);
+  app.addEventListener('pointerdown', onDragStart);
+  app.addEventListener('pointermove', onDragMove);
+  app.addEventListener('pointerup', onDragEnd);
+  app.addEventListener('pointercancel', onDragEnd);
   app.addEventListener('keydown', onKeydown);
   window.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
