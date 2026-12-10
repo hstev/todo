@@ -893,22 +893,46 @@ function copyDaily(button) {
   navigator.clipboard?.writeText(dailyText()).then(done, () => {});
 }
 
-function downloadPdf() {
-  const days = historyDays();
-  const allTasks = days.flatMap((day) => day.tasks);
-  const doneCount = allTasks.filter((task) => task.completed && !task.deletedAt).length;
-  const tracked = allTasks.reduce((sum, task) => sum + elapsedMs(task), 0);
-  const report = dailyReport();
+/** "todo-<name>-<date>" with the name made file-safe; just "todo-<date>" without a name. */
+function pdfFileName() {
+  const slug = getState()
+    .settings.name.trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return ['todo', slug, todayKey()].filter(Boolean).join('-') + '.pdf';
+}
 
-  // Page 1: the stand-up summary, one line per task so it pastes cleanly into a chat.
+/**
+ * Every day once, newest first (today on top, then down through the past), in the same
+ * line format as the copy button. Deleted tasks stay out, as in the daily text.
+ */
+function downloadPdf() {
+  const days = historyDays()
+    .map((day) => ({ ...day, tasks: day.tasks.filter((task) => !task.deletedAt) }))
+    .filter((day) => day.isToday || day.tasks.length);
+  const allTasks = days.flatMap((day) => day.tasks);
+  const doneCount = allTasks.filter((task) => task.completed).length;
+  const tracked = allTasks.reduce((sum, task) => sum + elapsedMs(task), 0);
+  const name = getState().settings.name.trim();
+
   const items = [
-    { text: report.title, style: 'h1' },
-    { text: formatLongDate(), style: 'meta' },
+    { text: [t('daily.title'), name].filter(Boolean).join(' · '), style: 'h1' },
+    { text: t('data.reportGenerated', { date: formatLongDate() }), style: 'meta' },
+    {
+      text: `${t('data.statTasks')}: ${allTasks.length} · ${t('data.statDone')}: ${doneCount} · ${t('data.statTime')}: ${formatSpent(tracked)} · ${t('data.statDays')}: ${days.filter((day) => day.tasks.length).length}`,
+      style: 'meta',
+      gap: 4,
+    },
   ];
-  for (const section of report.sections) {
-    items.push({ text: section.title, style: 'h2', gap: 12 });
-    if (!section.tasks.length) items.push({ text: `- ${t('daily.none')}`, style: 'body', gap: 2 });
-    for (const task of section.tasks) {
+  for (const day of days) {
+    const named = day.date === todayKey() || day.date === yesterdayKey();
+    const title = named ? `${dayLabel(day.date)} (${formatArchiveDate(day.date)})` : formatArchiveDate(day.date);
+    items.push({ text: title, style: 'h2', gap: 12 });
+    if (!day.tasks.length) items.push({ text: `- ${t('daily.none')}`, style: 'body', gap: 2 });
+    for (const task of day.tasks) {
       items.push({ text: dailyTaskLine(task), style: 'body', hang: 22, gap: 2 });
       for (const comment of task.comments ?? []) {
         items.push({ text: `- ${comment.text}`, style: 'meta', indent: 22, hang: 8 });
@@ -916,41 +940,11 @@ function downloadPdf() {
     }
   }
 
-  // Following pages: the full history.
-  const populated = days.filter((day) => day.tasks.length);
-  items.push(
-    { pageBreak: true },
-    { text: t('data.reportHistory'), style: 'h1' },
-    { text: t('data.reportGenerated', { date: formatLongDate() }), style: 'meta' },
-    {
-      text: `${t('data.statTasks')}: ${allTasks.length} · ${t('data.statDone')}: ${doneCount} · ${t('data.statTime')}: ${formatSpent(tracked)} · ${t('data.statDays')}: ${populated.length}`,
-      style: 'meta',
-      gap: 4,
-    },
-  );
-  if (!populated.length) items.push({ text: t('data.empty'), style: 'body', gap: 12 });
-  for (const day of populated) {
-    items.push({ text: formatArchiveDate(day.date), style: 'h2', gap: 12 });
-    for (const task of day.tasks) {
-      const spent = elapsedMs(task) >= 60000 ? ` · ${formatSpent(elapsedMs(task))}` : '';
-      items.push({
-        text: `- ${task.title} [${t(`status.${taskStatus(task)}`)}] · ${formatClock(task.createdAt)}${spent}`,
-        style: 'body',
-        hang: 8,
-        gap: 2,
-      });
-      for (const comment of task.comments ?? []) {
-        items.push({ text: `- ${comment.text}`, style: 'meta', indent: 14, hang: 8 });
-      }
-    }
-  }
-
   const blob = new Blob([buildPdf(items)], { type: 'application/pdf' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  const stamp = todayKey();
   link.href = url;
-  link.download = `${t('data.exportSlug')}-${stamp}.pdf`;
+  link.download = pdfFileName();
   link.click();
   URL.revokeObjectURL(url);
 }

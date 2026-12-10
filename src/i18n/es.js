@@ -73,7 +73,6 @@ export default {
     exportSlug: 'hoy',
     reportTitle: 'Reporte de tareas',
     reportGenerated: 'Generado el {date}',
-    reportHistory: 'Historial',
     statTasks: 'Tareas',
     statDone: 'Hechas',
     statTime: 'Tiempo',
