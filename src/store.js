@@ -548,7 +548,13 @@ export function msUntilMidnight() {
 
 export function exportPayload() {
   const snapshot = JSON.parse(JSON.stringify(state));
-  snapshot.tasks = snapshot.tasks.map((task) => settleTimer(task));
+  // Newest first, like Data and the PDF: today's tasks, then archived days from the latest.
+  snapshot.tasks = snapshot.tasks
+    .map((task) => settleTimer(task))
+    .sort((a, b) => (taskDay(a) < taskDay(b) ? 1 : taskDay(a) > taskDay(b) ? -1 : 0));
+  snapshot.archive = snapshot.archive
+    .slice()
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.archivedAt - a.archivedAt));
   snapshot.exportedAt = new Date().toISOString();
   return snapshot;
 }

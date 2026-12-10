@@ -812,12 +812,14 @@ function dailyReport() {
   const today = days.find((day) => day.isToday) ?? { date: todayKey(), tasks: [] };
   const previous = days.find((day) => !day.isToday && day.tasks.length);
   const name = getState().settings.name.trim();
-  const sections = [];
+  // Newest first: today on top, the previous day below.
+  const sections = [
+    { title: `${t('daily.today')} (${formatArchiveDate(today.date)})`, tasks: today.tasks },
+  ];
   if (previous) {
     const label = previous.date === yesterdayKey() ? t('daily.previous') : t('daily.lastDay');
     sections.push({ title: `${label} (${formatArchiveDate(previous.date)})`, tasks: previous.tasks });
   }
-  sections.push({ title: `${t('daily.today')} (${formatArchiveDate(today.date)})`, tasks: today.tasks });
   return {
     title: [t('daily.title'), name].filter(Boolean).join(' · '),
     sections,

@@ -96,7 +96,7 @@ Never hardcode user-visible copy. Use `t('dot.path')` and `{n}` / `{date}` place
 
 ## PDF
 
-Page 1 of the export is the stand-up summary (yesterday or last day with tasks, then today; one `- [x] title (1h 20m)` line per task, comments as sub-bullets). The same text is what Data's copy button puts on the clipboard (`dailyText` in `app.js`). Following pages hold the full history.
+Exports and the copy button list newest first. Page 1 of the export is the stand-up summary (today, then yesterday or the last day with tasks; one `- [x] title (1h 20m)` line per task, comments as sub-bullets). The same text is what Data's copy button puts on the clipboard (`dailyText` in `app.js`). Following pages hold the full history, newest day first (`historyDays`). The JSON export sorts `tasks` by day and `archive` by date, both descending; tasks keep their creation order within a day.
 
 `src/pdf.js` encodes WinAnsi itself. Items support `indent`, `hang` (continuation indent for wrapped lines) and `{ pageBreak: true }`. Do not add a PDF dependency for export. Keep ASCII-safe fallbacks for characters the encoder cannot represent.
 
