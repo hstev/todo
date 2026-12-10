@@ -79,6 +79,7 @@ Render by replacing `#app` innerHTML, except:
 
 - Settings: applying theme/locale must not wipe the form.
 - Focus: comment list updates in place so the composer and scroll position survive.
+- Focus: the title is editable in place (click or Enter on the `h1` opens a textarea; Enter or blur saves through `renameTask(..., false)`, Escape cancels; line breaks become spaces), then `fitFocusTitle()` runs again. A short warning above the comment composer says not to store passwords or sensitive data.
 
 The nav hides Deleted when it is empty and Data when there is no task at all (`hasHistory`), unless that page is the open one. `#/deleted` with an empty trash (after restoring or purging the last task, or opened directly) redirects to `#/`.
 

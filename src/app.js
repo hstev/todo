@@ -690,7 +690,7 @@ function renderFocus(id) {
       </button>
       <div class="focus-stage">
         <p class="focus-time" data-elapsed="${task.id}">${formatDuration(elapsedMs(task, now))}</p>
-        <h1 data-size="${focusTitleSize(task.title)}">${escapeHtml(task.title)}</h1>
+        <h1 data-size="${focusTitleSize(task.title)}" data-action="edit-focus-title" tabindex="0" title="${escapeHtml(t('focus.titleEdit'))}">${escapeHtml(task.title)}</h1>
         <div class="focus-actions">
           <button class="btn ghost" type="button" data-action="pause" data-id="${task.id}">${escapeHtml(t('focus.pause'))}</button>
           <button class="btn" type="button" data-action="complete-focus" data-id="${task.id}">${escapeHtml(t('focus.done'))}</button>
@@ -698,6 +698,7 @@ function renderFocus(id) {
       </div>
       <section class="focus-notes" aria-label="${escapeHtml(t('focus.commentsAria'))}">
         <ul id="comment-list" class="focus-notes-list">${commentsHtml(task, now)}</ul>
+        <p class="comment-warning">${escapeHtml(t('focus.commentsWarning'))}</p>
         <form class="comment-composer" data-action="add-comment">
           <input
             id="comment-input"
@@ -1036,6 +1037,8 @@ function onClick(event) {
     const taskId = document.querySelector('.focus')?.dataset.id;
     const commentId = actionEl.closest('[data-comment-id]')?.dataset.commentId;
     if (taskId && commentId) deleteComment(taskId, commentId);
+  } else if (action === 'edit-focus-title') {
+    beginFocusTitleEdit(actionEl);
   } else if (action === 'edit-comment') {
     beginCommentEdit(actionEl.closest('[data-comment-id]'));
   }
@@ -1107,9 +1110,64 @@ function onHandleKeydown(event) {
   return true;
 }
 
+/** Click (or Enter) on the focus title swaps it for a textarea; long titles wrap while editing. */
+function beginFocusTitleEdit(heading) {
+  if (!heading || heading.querySelector('textarea')) return;
+  const editor = document.createElement('textarea');
+  editor.className = 'focus-title-edit';
+  editor.dataset.role = 'focus-title-edit';
+  editor.rows = 1;
+  editor.value = heading.textContent;
+  editor.setAttribute('aria-label', t('task.titleAria'));
+  heading.style.fontSize = '';
+  heading.removeAttribute('tabindex');
+  heading.textContent = '';
+  heading.append(editor);
+  growFocusTitleEdit(editor);
+  editor.focus();
+  editor.setSelectionRange(editor.value.length, editor.value.length);
+}
+
+function growFocusTitleEdit(editor) {
+  editor.style.height = 'auto';
+  editor.style.height = `${editor.scrollHeight}px`;
+}
+
+/** Saves (unless cancelled) and puts the plain title back, sized for its new length. */
+function endFocusTitleEdit(editor, save) {
+  const heading = editor.closest('h1');
+  const id = document.querySelector('.focus')?.dataset.id;
+  if (!heading || !id) return;
+  if (save) renameTask(id, editor.value.replace(/\s*\n+\s*/g, ' '), false);
+  const task = getState().tasks.find((item) => item.id === id);
+  heading.textContent = task?.title ?? editor.value;
+  heading.dataset.size = focusTitleSize(heading.textContent);
+  heading.setAttribute('tabindex', '0');
+  fitFocusTitle();
+}
+
+let skipTitleBlurSave = false;
+
 function onKeydown(event) {
   if (onHandleKeydown(event)) return;
   const target = event.target;
+  if (target instanceof HTMLTextAreaElement && target.dataset.role === 'focus-title-edit') {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      skipTitleBlurSave = true;
+      endFocusTitleEdit(target, true);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      skipTitleBlurSave = true;
+      endFocusTitleEdit(target, false);
+    }
+    return;
+  }
+  if (target instanceof HTMLHeadingElement && target.dataset.action === 'edit-focus-title' && event.key === 'Enter') {
+    event.preventDefault();
+    beginFocusTitleEdit(target);
+    return;
+  }
   if (!(target instanceof HTMLInputElement)) return;
 
   if (target.id === 'comment-input') {
@@ -1196,6 +1254,11 @@ function onFocusIn(event) {
 
 function onFocusOut(event) {
   const target = event.target;
+  if (target instanceof HTMLTextAreaElement && target.dataset.role === 'focus-title-edit') {
+    if (skipTitleBlurSave) skipTitleBlurSave = false;
+    else endFocusTitleEdit(target, true);
+    return;
+  }
   if (target instanceof HTMLInputElement && target.dataset.role === 'title') {
     const id = target.closest('[data-id]')?.dataset.id;
     if (id) renameTask(id, target.value, false);
@@ -1342,6 +1405,9 @@ export function mount() {
   app.addEventListener('focusin', onFocusIn);
   app.addEventListener('focusout', onFocusOut);
   app.addEventListener('input', onSettingsInput);
+  app.addEventListener('input', (event) => {
+    if (event.target.dataset?.role === 'focus-title-edit') growFocusTitleEdit(event.target);
+  });
   window.setInterval(tick, 1000);
   let resizeFrame = 0;
   window.addEventListener('resize', () => {

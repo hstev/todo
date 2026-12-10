@@ -117,7 +117,9 @@ export default {
     commentPlaceholder: 'Write a comment',
     commentAria: 'New comment',
     commentEdit: 'Edit comment',
+    titleEdit: 'Click to edit the title',
     commentDelete: 'Delete comment',
+    commentsWarning: "Don't store passwords or sensitive data: there is no sign-in and everything stays in this browser, visible to anyone who opens it.",
   },
   status: {
     pending: 'open',

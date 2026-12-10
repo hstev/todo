@@ -117,7 +117,9 @@ export default {
     commentPlaceholder: 'Escribe un comentario',
     commentAria: 'Nuevo comentario',
     commentEdit: 'Editar comentario',
+    titleEdit: 'Toca para editar el título',
     commentDelete: 'Eliminar comentario',
+    commentsWarning: 'No guardes contraseñas ni datos sensibles: no hay inicio de sesión y todo queda en este navegador, a la vista de quien lo abra.',
   },
   status: {
     pending: 'pendiente',

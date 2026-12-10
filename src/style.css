@@ -876,6 +876,38 @@ fieldset.field {
   text-wrap: pretty;
 }
 
+.focus h1[data-action] {
+  cursor: text;
+  border-radius: 0.4rem;
+}
+
+.focus h1[data-action]:hover {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
+.focus-title-edit {
+  display: block;
+  width: min(100%, 56ch);
+  min-width: 12ch;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  text-align: center;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+}
+
+.focus-title-edit:focus {
+  border-bottom-color: var(--accent);
+}
+
 .focus-time,
 .focus-actions {
   flex-shrink: 0;
@@ -966,6 +998,14 @@ fieldset.field {
   border-top: 1px solid var(--line);
   background: color-mix(in srgb, var(--bg) 92%, var(--ink) 4%);
   text-align: left;
+}
+
+.comment-warning {
+  margin: 0;
+  padding: 0.45rem 1.2rem 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.35;
 }
 
 .focus-notes-list {
